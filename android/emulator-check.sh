@@ -11,6 +11,7 @@ alive() { adb shell pidof "$APP" > /dev/null || { echo "The app is not running a
 
 adb install -r Mark-DSP-*.apk
 adb shell pm grant "$APP" android.permission.RECORD_AUDIO
+adb shell settings put secure immersive_mode_confirmations confirmed # skip Android's one-time full screen hint
 adb logcat -c
 adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 12

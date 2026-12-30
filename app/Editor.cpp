@@ -396,7 +396,9 @@ public:
         }
         const bool muted = host != nullptr && proc.inputMuted.load();
         if (noticeAge > 0) --noticeAge;
-        notice.show (noticeAge > 0 ? message : muted ? host->muteReason() : String(), muted && noticeAge == 0);
+        // On a phone, "input off" sits over the idle tuner and meters, where it hides no controls. Audio settings gives the reason.
+        if (Layout::compact) notice.setBounds (noticeAge > 0 ? getLocalBounds().withTrimmedTop (52).removeFromTop (44).reduced (12, 0) : tuner.getBounds().getUnion (inMeter.getBounds()).withHeight (tuner.getHeight()).withY (tuner.getY()));
+        notice.show (noticeAge > 0 ? message : ! muted ? String() : Layout::compact ? String ("Input off") : host->muteReason(), muted && noticeAge == 0);
         if (count % 30 == 0) repaint (footer());
     }
 
@@ -446,7 +448,6 @@ public:
             right (next, 40);
             presetName.setBounds (bar);
             if (board) board->setBounds (getLocalBounds().withTrimmedTop (48));
-            notice.setBounds (getLocalBounds().withTrimmedTop (52).removeFromTop (44).reduced (12, 0));
             return;
         }
         rigs.setBounds (144, 14, 246, 40);

@@ -1,6 +1,7 @@
 name: Build
 on:
   push:
+    branches: [main] # pull requests build through the line below
   pull_request:
   workflow_dispatch:
 permissions:

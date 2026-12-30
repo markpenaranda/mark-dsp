@@ -232,7 +232,7 @@ public:
         for (auto* l : labels) g.drawText (l, r.removeFromTop (rowHeight), Justification::centredLeft, false);
         g.setColour (t.faint);
         g.setFont (uiFont (Face::body, 14.5f));
-        g.drawFittedText (host.summary() + ".\nCrackles: raise the buffer. Delay: lower it. Bluetooth is too slow to play through.", r.reduced (0, 2), Justification::centredLeft, 3, 1.0f);
+        g.drawFittedText (host.summary() + ".\n" + (processor.inputMuted && host.allowed() ? "The input is off so a microphone can't feed back. Plug in a USB interface, or turn it on yourself." : "Crackles: raise the buffer. Delay: lower it. Bluetooth is too slow to play through."), r.reduced (0, 2), Justification::centredLeft, 3, 1.0f);
     }
 
     void resized() override

@@ -237,6 +237,12 @@ private:
     /** The phone layout, on a small 16:9 screen and a common 20:9 one with a camera cutout. */
     static bool phoneSnapshot (const File& folder)
     {
+        struct Host final : HostPanel
+        {
+            String summary() const override    { return {}; }
+            String muteReason() const override { return {}; }
+            void openSettings() override {}
+        } host;
         bool ok = folder.createDirectory().wasOk();
         for (int rig = 0; rig < mdsp::kNumRigs; ++rig)
             for (const int width : { 640, 914 })
@@ -248,6 +254,8 @@ private:
                 std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
                 auto& editor = *static_cast<Editor*> (e.get());
                 editor.setSize (width, width == 640 ? 360 : 411);
+                editor.setHostPanel (&host);
+                p.inputMuted = width == 640;
                 if (width == 914) editor.setSafeArea ({ 0, 38, 0, 0 });
                 for (int page = 0; page < 7; ++page)
                 {
