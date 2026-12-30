@@ -106,23 +106,30 @@ static void tuner()
     CHECK (! t.detect (quiet.data(), 8160, 48000).valid, "silence reads as no note");
 }
 
+/** RMS with lows discounted roughly as the ear does, so bass and guitar rigs can be compared. */
+static double loudness (std::vector<float> x)
+{
+    Biquad hp, sh; hp.highPass (48000, 90, 0.5); sh.highShelf (48000, 1500, 4);
+    for (auto& s : x) s = sh.process (hp.process (s));
+    return rmsDb (x);
+}
+
 static void levels()
 {
     std::printf ("matched loudness, same riff through every amp at default settings\n");
-    const auto x = riff (48000);
     double lo = 99, hi = -99;
     for (int rig = 0; rig < kNumRigs; ++rig)
         for (int m = 0; m < 3; ++m)
         {
             Engine e; auto v = rigDefaults (rig); v[AmpModel] = (float) m;
             setup (e, 48000, rig, v);
-            const auto o = render (e, x);
-            const double db = rmsDb (o.l);
+            const auto o = render (e, phrase (rig, 48000));
+            const double db = loudness (o.l);
             float pk = 0; for (float s : o.l) pk = std::max (pk, std::fabs (s));
-            std::printf ("       %-7s %-7s %6.1f dBFS rms, peak %.2f\n", rigInfo (rig).name, rigInfo (rig).amps[(size_t) m], db, pk);
+            std::printf ("       %-7s %-7s %6.1f dB weighted, peak %.2f\n", rigInfo (rig).name, rigInfo (rig).amps[(size_t) m], db, pk);
             lo = std::min (lo, db); hi = std::max (hi, db);
         }
-    CHECK (hi - lo < 3.0 && hi < -14 && lo > -24, "spread %.1f dB, between %.1f and %.1f", hi - lo, lo, hi);
+    CHECK (hi - lo < 3.0 && hi < -13 && lo > -22, "spread %.1f dB, between %.1f and %.1f", hi - lo, lo, hi);
 }
 
 static double harmonicDb (int rig, int model, double amp)
@@ -188,7 +195,7 @@ static void cabs()
             std::vector<float> h = ir->l; h.resize (4800);
             size_t pk = 0; for (size_t i = 0; i < h.size(); ++i) if (std::fabs (h[i]) > std::fabs (h[pk])) pk = i;
             auto at = [&h] (double f) { std::complex<double> a = 0; for (size_t i = 0; i < h.size(); ++i) a += (double) h[i] * std::polar (1.0, -2 * kPi * f * (double) i / 48000); return 20 * std::log10 (std::abs (a) + 1e-9); };
-            CHECK (pk < 24 && at (10000) < at (2500) - 15 && at (30) < at (120) - 6, "%s: peak at %zu samples, 30/120/2.5k/10k Hz = %.1f/%.1f/%.1f/%.1f dB",
+            CHECK (pk < 24 && at (10000) < at (2500) - 15 && at (rig == Fathom ? 18 : 30) < at (rig == Fathom ? 70 : 120) - 6, "%s: peak at %zu samples, 30/120/2.5k/10k Hz = %.1f/%.1f/%.1f/%.1f dB",
                    rigInfo (rig).cabs[(size_t) c], pk, at (30), at (120), at (2500), at (10000));
         }
     // A loaded response keeps its tone when resampled.
@@ -201,6 +208,49 @@ static void cabs()
     CHECK (conditionIr ({}, {}, 44100, 48000) == nullptr && conditionIr (std::vector<float> (64), std::vector<float> (64), 44100, 48000) == nullptr, "empty and silent files are refused");
 }
 
+static void wahAndBass()
+{
+    std::printf ("wah, microphones and bass\n");
+    // Where the wah peaks, heel and toe down.
+    auto peak = [] (bool bass, float position)
+    {
+        Wah w; w.prepare (48000, bass); w.set (position, 0, 5, 20, 180);
+        std::vector<float> h (24000);
+        for (int i = 0; i < 9600; ++i) w.process (0);
+        for (size_t i = 0; i < h.size(); ++i) h[i] = w.process (i == 0 ? 1.0f : 0.0f);
+        double best = 0, at = 0;
+        for (double f = 100; f < 4000; f *= 1.03) { std::complex<double> a = 0; for (size_t i = 0; i < 9600; ++i) a += (double) h[i] * std::polar (1.0, -2 * kPi * f * (double) i / 48000); if (std::abs (a) > best) { best = std::abs (a); at = f; } }
+        return std::pair (at, 20 * std::log10 (best));
+    };
+    for (bool bass : { false, true })
+    {
+        const auto heel = peak (bass, 0), toe = peak (bass, 10);
+        CHECK (toe.first > heel.first * 4 && std::fabs (toe.second - heel.second) < 4 && toe.second > 2 && toe.second < 12, "%s wah sweeps %.0f to %.0f Hz, peaks %+.1f and %+.1f dB", bass ? "bass" : "guitar", heel.first, toe.first, heel.second, toe.second);
+    }
+    auto travel = [] (float amp) { Wah w; w.prepare (48000, false); w.set (2, 1, 5, 10, 150); float m = 0; for (float s : sine (48000, 200, 0.4, amp)) { w.process (s); m = std::max (m, w.travel()); } for (int i = 0; i < 48000; ++i) w.process (0); return std::pair (m, w.travel()); };
+    const auto soft = travel (0.02f), hard = travel (0.3f);
+    CHECK (hard.first > 0.8f && soft.first < 0.5f && std::fabs (hard.second - 0.2f) < 0.02f, "auto-wah opens to %.2f softly played, %.2f hard, and returns to %.2f", soft.first, hard.first, hard.second);
+
+    auto v = rigDefaults (Ember);
+    v[MicAPan] = -100; v[MicBPan] = 100;
+    auto ir = designCab (Ember, v, 48000);
+    v[MicBOn] = 0;
+    auto solo = designCab (Ember, v, 48000);
+    CHECK (rmsDb (ir->r) > -80 && rmsDb (solo->r) < -150 && rmsDb (solo->l) > -80, "hard-panned mics stay on their own sides, and a mic that is off is silent");
+    v = rigDefaults (Ember); v[MicBType] = v[MicAType]; v[MicBPos] = v[MicAPos]; v[MicBDist] = v[MicADist]; v[MicBLevel] = v[MicALevel]; v[MicAPan] = v[MicBPan] = 0; v[MicBPhase] = 1;
+    CHECK (rmsDb (designCab (Ember, v, 48000)->l) < -120, "identical mics with one flipped cancel, as they should");
+
+    // The bass rig must carry a low E and low B, and its grit must leave the fundamental alone.
+    for (int m = 0; m < 3; ++m)
+    {
+        Engine e; auto b = rigDefaults (Fathom); b[AmpModel] = (float) m;
+        setup (e, 48000, Fathom, b);
+        auto level = [&e] (double f) { e.reset(); const auto o = render (e, sine (48000, f, 1, 0.15)); return 20 * std::log10 (tone (o.l, 24000, 19200, 48000, f)); };
+        const double low = level (31), e1 = level (41.2), mid = level (110);
+        CHECK (e1 > mid - 7 && low > mid - 12, "%s: low B %.1f, low E %.1f, A two octaves up %.1f dB", rigInfo (Fathom).amps[(size_t) m], low, e1, mid);
+    }
+}
+
 static void gateAndSwitching()
 {
     std::printf ("gate and switching\n");
@@ -211,7 +261,7 @@ static void gateAndSwitching()
     CHECK (closed < -100 && openDb > -70, "-80 dBFS input hiss through Forge: %.0f dBFS ungated, %.0f gated", openDb, closed);
 
     // Biggest sample-to-sample step while changing rigs and amps must not exceed that of normal playing.
-    Engine e; std::array<RigValues, 2> v { rigDefaults (0), rigDefaults (1) };
+    Engine e; std::array<RigValues, kNumRigs> v { rigDefaults (0), rigDefaults (1), rigDefaults (2) };
     for (auto& r : v) { r[ReverbOn] = 0; r[AmpGain] = 3; }
     GlobalValues g = globalDefaults(); g[GateOn] = 0;
     setup (e, 48000, 0, v[0], g);
@@ -226,10 +276,10 @@ static void gateAndSwitching()
         if (b >= 100 && b % 100 == 0)
         {
             const size_t k = b / 100;
-            if (k % 3 == 0) g[RigSelect] = 1 - g[RigSelect];
+            if (k % 3 == 0) g[RigSelect] = (float) (((int) g[RigSelect] + 1) % kNumRigs);
             else for (auto& q : v) { if (k % 3 == 1) q[AmpModel] = (float) (k % 2); else q[CabModel] = 1 - q[CabModel]; }
             e.setGlobals (g);
-            for (int q = 0; q < 2; ++q) { e.setRig (q, v[(size_t) q]); if (k % 3 == 2) e.publishIr (q, designCab (q, v[(size_t) q], 48000)); }
+            for (int q = 0; q < kNumRigs; ++q) { e.setRig (q, v[(size_t) q]); if (k % 3 == 2) e.publishIr (q, designCab (q, v[(size_t) q], 48000)); }
         }
         e.process (x.data() + i, l.data() + i, r.data() + i, 128);
         for (size_t j = i + (i == 0); j < i + 128; ++j) { auto& m = active ? change : steady; if (b > 20) m = std::max (m, std::fabs (l[j] - l[j - 1])); }
@@ -254,7 +304,7 @@ static void abuse()
             {
                 GlobalValues g; for (int p = 0; p < kNumGlobalParams; ++p) { const auto& s = globalParam (p); g[(size_t) p] = lerp (s.min, s.max, u (rng)); if (s.kind == Kind::toggle || s.kind == Kind::choice) g[(size_t) p] = std::round (g[(size_t) p]); }
                 e.setGlobals (g);
-                for (int q = 0; q < 2; ++q)
+                for (int q = 0; q < kNumRigs; ++q)
                 {
                     RigValues v; for (int p = 0; p < kNumRigParams; ++p) { const auto& s = rigParam (p); const float z = u (rng); v[(size_t) p] = z < 0.15f ? s.min : z > 0.85f ? s.max : lerp (s.min, s.max, z); if (s.kind == Kind::toggle || s.kind == Kind::choice) v[(size_t) p] = std::round (v[(size_t) p]); }
                     e.setRig (q, v);
@@ -282,7 +332,7 @@ static void speed()
     for (double fs : { 48000.0, 96000.0 })
     {
         auto v = rigDefaults (Girder);
-        for (int p : { CompOn, BoostOn, DriveOn, DistOn, ModOn, EqOn, DelayOn, ReverbOn }) v[(size_t) p] = 1;
+        for (int p : { WahOn, CompOn, BoostOn, DriveOn, DistOn, ModOn, EqOn, DelayOn, ReverbOn }) v[(size_t) p] = 1;
         Engine e; setup (e, fs, Girder, v);
         const auto x = riff (fs);
         const auto t0 = std::chrono::steady_clock::now();
@@ -298,7 +348,7 @@ int main (int argc, char** argv)
     _mm_setcsr (_mm_getcsr() | 0x8040); // flush denormals, as the app does
    #endif
     struct { const char* name; void (*fn)(); } all[] = { { "oversampler", oversampler }, { "tonestack", toneStack }, { "tuner", tuner }, { "levels", levels },
-        { "character", character }, { "aliasing", aliasing }, { "cabs", cabs }, { "switching", gateAndSwitching }, { "abuse", abuse }, { "speed", speed } };
+        { "character", character }, { "aliasing", aliasing }, { "cabs", cabs }, { "wahbass", wahAndBass }, { "switching", gateAndSwitching }, { "abuse", abuse }, { "speed", speed } };
     for (auto& t : all) if (argc < 2 || std::strcmp (argv[1], t.name) == 0) t.fn();
     std::printf (failures ? "\n%d check(s) failed\n" : "\nAll checks passed\n", failures);
     return failures ? 1 : 0;

@@ -45,6 +45,16 @@ inline std::vector<float> riff (double fs, float level = 0.35f)
     return x;
 }
 
+/** Finger-style bass: low notes, an octave line, then a slide up the neck. */
+inline std::vector<float> bassLine (double fs, float level = 0.4f)
+{
+    std::vector<float> x ((size_t) (fs * 6));
+    const double notes[] = { 41.2, 41.2, 82.41, 73.42, 41.2, 55.0, 110.0, 98.0, 41.2, 82.41, 61.74, 65.41, 30.87, 36.71, 73.42, 123.47 };
+    for (int i = 0; i < 16; ++i) pluck (x, fs, i * 0.36, i % 3 == 1 ? 0.14 : 0.34, notes[i], level, 0.994f, 40 + (unsigned) i);
+    return x;
+}
+inline std::vector<float> phrase (int rig, double fs) { return rig == Fathom ? bassLine (fs) : riff (fs); }
+
 struct Stereo { std::vector<float> l, r; };
 
 inline Stereo render (Engine& e, const std::vector<float>& in, int block = 128)
@@ -58,7 +68,7 @@ inline Stereo render (Engine& e, const std::vector<float>& in, int block = 128)
 inline void setup (Engine& e, double fs, int rig, const RigValues& v, GlobalValues g = globalDefaults())
 {
     e.prepare (fs);
-    std::array<RigValues, kNumRigs> all { rigDefaults (0), rigDefaults (1) };
+    std::array<RigValues, kNumRigs> all { rigDefaults (0), rigDefaults (1), rigDefaults (2) };
     all[(size_t) rig] = v;
     g[RigSelect] = (float) rig;
     e.snap (all, g);

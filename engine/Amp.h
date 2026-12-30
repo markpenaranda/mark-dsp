@@ -80,6 +80,9 @@ struct AmpVoice
     float powerDriveDb, sag;
     float presenceHz, depthHz;
     float makeupDb;        // levels the models against each other
+    float subsonicHz = 45;
+    float cleanLowHz = 0;  // lows below this skip the gain stages (bass grit), 0 is off
+    float cleanLowDb = 0;
 };
 
 const AmpVoice& ampVoice (int rig, int model);
@@ -91,7 +94,6 @@ public:
     {
         fs = rate;
         out.set (fs, 11000);
-        subsonic.highPass (fs, 45, 0.7);
         sagEnv.set (fs, 8, 130);
         for (auto& b : biasEnv) b.set (fs, 3, 45);
         reset();
@@ -101,12 +103,14 @@ public:
         for (auto& f : hp) f.reset();
         for (auto& f : lp) f.reset();
         for (auto& b : biasEnv) b.reset();
-        bright.reset(); stack.reset(); presence.reset(); depth.reset(); subsonic.reset(); out.reset(); sagEnv.reset();
+        bright.reset(); low.reset(); stack.reset(); presence.reset(); depth.reset(); subsonic.reset(); out.reset(); sagEnv.reset();
     }
 
     void set (const AmpVoice& voice, float gainKnob, float bass, float mid, float treble, float pres, float dep, float master, float levelDb)
     {
         v = &voice;
+        subsonic.highPass (fs, v->subsonicHz, 0.7);
+        if (v->cleanLowHz > 0) { low.set (fs, v->cleanLowHz); lowGain = dbToGain (v->cleanLowDb); }
         const float g = gainKnob * 0.1f;
         for (int i = 0; i < v->stages; ++i)
         {
@@ -131,7 +135,8 @@ public:
 
     float process (float x)
     {
-        x = bright.process (x);
+        const float under = v->cleanLowHz > 0 ? low.low (x) : 0.0f;
+        x = bright.process (x - under);
         for (int i = 0; i < v->stages; ++i)
         {
             const auto k = (size_t) i;
@@ -145,6 +150,7 @@ public:
         }
         if (v->stackAfter >= v->stages) x = stackGain * stack.process (x);
 
+        if (v->cleanLowHz > 0) x += lowGain * under;
         x = power * depth.process (presence.process (subsonic.process (x)));
         const float droop = 1.0f / (1.0f + v->sag * sagEnv.value);
         const float y = droop * softClip (x);
@@ -159,9 +165,9 @@ private:
     std::array<Envelope, 4> biasEnv;
     std::array<float, 4> stageGain {};
     Biquad bright, presence, depth, subsonic;
-    OnePole out;
+    OnePole out, low;
     ToneStack stack;
     Envelope sagEnv;
-    float stackGain = 1, power = 1, level = 1;
+    float stackGain = 1, lowGain = 1, power = 1, level = 1;
 };
 } // namespace mdsp

@@ -1,6 +1,6 @@
 # Mark DSP
 
-A guitar amp and effects app for Apple Silicon Macs. Plug a guitar into an audio interface, pick a rig, play.
+A guitar amp and effects app for Apple Silicon Macs. Plug a guitar or bass into an audio interface, pick a rig, play.
 
 It is an original instrument: the amp and effect models, cabinet responses, presets, names and interface were all made for this project, with no captures or assets from other products.
 
@@ -8,8 +8,13 @@ It is an original instrument: the amp and effect models, cabinet responses, pres
 |---|---|---|---|
 | **Ember** | Cleans and edge of breakup that follow your picking | Compressor, touch filter, boost, overdrive | Hearth, Cinder, Flare |
 | **Girder** | Tight modern high gain | Compressor, tightening boost, overdrive, distortion | Truss, Gantry, Forge |
+| **Fathom** | Bass: clean, punchy and quick | Compressor, touch filter, thump boost, overdrive that keeps the lows clean | Buoy, Keel, Riptide |
 
-Both rigs continue into tremolo or chorus, a two-microphone cabinet (or your own impulse response), a seven-band EQ, delay and reverb. A noise gate, tuner, doubler and presets are always available.
+Every rig starts with a wah (rocked by hand, or by your picking in auto mode) and continues into tremolo or chorus, a cabinet with two microphones (or your own impulse response), a seven-band EQ, delay and reverb. A noise gate, tuner, doubler and presets are always available.
+
+## Two interfaces
+
+**Visual** shows pedals, amps and cabinets you can grab, one page at a time, following the signal path along the bottom. **Technical** puts every control on one screen. Switch between them at the top at any time: they are two views of the same settings, so the sound does not change, and the app remembers your choice.
 
 ## Build it on your Mac
 
@@ -26,7 +31,7 @@ The first configure downloads the JUCE framework. Every push is also built on a 
 ## First run
 
 1. Allow microphone access. macOS uses that permission for every audio input, including interfaces.
-2. Open **Audio settings**, choose your interface for input and output, and tick the input your guitar is in.
+2. Open **Audio settings**, choose your interface for input and output, and tick the input your instrument is in.
 3. Set the interface gain so hard strumming peaks around two thirds of the input meter.
 4. If you feel latency, lower the buffer size to 64 samples. If you hear crackles, raise it.
 
@@ -35,7 +40,7 @@ If the selected input looks like a built-in microphone, the app keeps it off unt
 ## Layout
 
 - `engine/` is the audio processing in plain C++20, with no framework dependency.
-- `app/` is the JUCE processor, interface, presets and standalone app.
+- `app/` is the JUCE processor, both interfaces, presets and standalone app. All hardware artwork is drawn in code in `Gear.cpp`.
 - `tests/` measures the engine: `ctest --test-dir build`.
 
 `-DMARKDSP_PLUGINS=ON` also builds AU and VST3 versions from the same processor. They compile, but have not been tried in a DAW.

@@ -66,8 +66,8 @@ private:
 class Chorus
 {
 public:
-    void prepare (double rate) { fs = rate; l.prepare ((int) (fs * 0.03)); r.prepare ((int) (fs * 0.03)); }
-    void reset() { l.reset(); r.reset(); }
+    void prepare (double rate, bool keepLows) { fs = rate; l.prepare ((int) (fs * 0.03)); r.prepare ((int) (fs * 0.03)); for (auto& f : cut) f.set (fs, keepLows ? 260 : 20); }
+    void reset() { l.reset(); r.reset(); for (auto& f : cut) f.reset(); }
     void set (float hz, float depthKnob)
     {
         lfo.set (fs, hz);
@@ -80,12 +80,13 @@ public:
         lfo.advance();
         l.push (x); r.push (y);
         const float a = l.readFrac (base + swing * lfo.sine()), b = r.readFrac (base + swing * lfo.sine (0.25));
-        x = 0.85f * x + wet * a;
-        y = 0.85f * y + wet * b;
+        x = 0.85f * x + wet * cut[0].high (a);
+        y = 0.85f * y + wet * cut[1].high (b);
     }
 private:
     double fs = 48000;
     DelayLine l, r;
+    std::array<OnePole, 2> cut; // bass rigs keep their lows still
     Lfo lfo;
     float base = 400, swing = 0, wet = 0.5f;
 };

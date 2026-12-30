@@ -1,13 +1,15 @@
 #include "Widgets.h"
+#include "Gear.h"
 #include <BinaryData.h>
 
 using namespace juce;
 
 const Theme& themeFor (int rig)
 {
-    static const Theme ember  { Colour (0xffbfd0c8), Colour (0xfff2f0e6), Colour (0xff8fa79d), Colour (0xff1d3835), Colour (0xff5b736d), Colour (0xffc43f27), Colour (0xff1f3f3b), Colour (0xfff2f0e6), Colour (0xffdcdfd2), 0 };
-    static const Theme girder { Colour (0xff14171b), Colour (0xff22272d), Colour (0xff3a424b), Colour (0xffdfe5ea), Colour (0xff93a0ac), Colour (0xfff0bd2c), Colour (0xff39424c), Colour (0xfff0bd2c), Colour (0xff181c21), 12 };
-    return rig == mdsp::Girder ? girder : ember;
+    static const Theme ember  { Colour (0xffbfd0c8), Colour (0xfff2f0e6), Colour (0xff8fa79d), Colour (0xff1d3835), Colour (0xff5b736d), Colour (0xffc43f27), Colour (0xff1f3f3b), Colour (0xfff2f0e6), Colour (0xffdcdfd2), 0, mdsp::Ember };
+    static const Theme girder { Colour (0xff14171b), Colour (0xff22272d), Colour (0xff3a424b), Colour (0xffdfe5ea), Colour (0xff93a0ac), Colour (0xfff0bd2c), Colour (0xff39424c), Colour (0xfff0bd2c), Colour (0xff181c21), 12, mdsp::Girder };
+    static const Theme fathom { Colour (0xff0c2331), Colour (0xff163a4f), Colour (0xff3d6478), Colour (0xfff0ebdd), Colour (0xffa3bcc4), Colour (0xffff7a55), Colour (0xffe9e0ca), Colour (0xff14384c), Colour (0xff0f2c3d), 0, mdsp::Fathom };
+    return rig == mdsp::Girder ? girder : rig == mdsp::Fathom ? fathom : ember;
 }
 
 static Typeface::Ptr face (Face f)
@@ -62,6 +64,19 @@ void Look::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
     const float angle = start + pos * (end - start);
     const bool hot = s.isMouseOverOrDragging() && s.isEnabled();
 
+    if (const auto* tint = s.getProperties().getVarPointer ("hardware"))
+    {
+        const auto col = Colour::fromString (tint->toString());
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = start + (float) i * 0.1f * (end - start), len = i % 5 == 0 ? 5.5f : 3.5f;
+            g.setColour (col.withAlpha ((float) i * 0.1f <= pos + 0.001f ? 0.95f : 0.38f));
+            g.drawLine (Line<float> (c.getPointOnCircumference (r + 1.5f, a), c.getPointOnCircumference (r + 1.5f + len, a)), 1.7f);
+        }
+        gear::drawKnob (g, t.rig, c, r - 3, angle, hot);
+        return;
+    }
+
     for (int i = 0; i <= 10; ++i)
     {
         const float a = start + (float) i * 0.1f * (end - start);
@@ -91,12 +106,13 @@ void Look::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos,
     if (style == Slider::LinearVertical)
     {
         const float cx = area.getCentreX(), zero = area.getY() + area.getHeight() * (float) (1 - s.valueToProportionOfLength (jlimit (s.getMinimum(), s.getMaximum(), 0.0)));
-        g.setColour (t.edge);
+        g.setColour (t.rig == mdsp::Girder ? t.edge.brighter (0.5f) : t.edge);
         g.fillRect (Rectangle<float> (3, area.getHeight()).withCentre (area.getCentre()));
         g.fillRect (Rectangle<float> (14, 1.4f).withCentre ({ cx, zero }));
         g.setColour (t.accent);
         g.fillRect (Rectangle<float>::leftTopRightBottom (cx - 1.5f, jmin (pos, zero), cx + 1.5f, jmax (pos, zero)));
-        g.setColour (hot ? t.knob.brighter (0.18f) : t.knob);
+        const auto body = t.rig == mdsp::Girder ? t.knob.brighter (0.45f) : t.knob;
+        g.setColour (hot ? body.brighter (0.18f) : body);
         const auto cap = Rectangle<float> (22, 11).withCentre ({ cx, pos });
         g.fillRoundedRectangle (cap, t.knobSides > 0 ? 1.0f : 4.0f);
         g.setColour (t.pointer);
@@ -117,7 +133,7 @@ void Look::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool ove
     const auto& t = *current;
     const auto r = b.getLocalBounds().toFloat().reduced (0.75f);
     const float corner = t.knobSides > 0 ? 2.0f : 6.0f;
-    g.setColour (down ? t.ink : over ? t.well.interpolatedWith (t.ink, 0.12f) : t.well);
+    g.setColour (down || b.getToggleState() ? t.ink : over ? t.well.interpolatedWith (t.ink, 0.12f) : t.well);
     g.fillRoundedRectangle (r, corner);
     g.setColour (b.hasKeyboardFocus (true) ? t.accent : t.edge);
     g.drawRoundedRectangle (r, corner, b.hasKeyboardFocus (true) ? 2.0f : 1.2f);
@@ -125,7 +141,7 @@ void Look::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool ove
 
 void Look::drawButtonText (Graphics& g, TextButton& b, bool, bool down)
 {
-    g.setColour (down ? current->panel : current->ink);
+    g.setColour (down || b.getToggleState() ? current->panel : current->ink);
     g.setFont (getTextButtonFont (b, b.getHeight()));
     g.drawText (b.getButtonText(), b.getLocalBounds().reduced (8, 0), Justification::centred);
 }
@@ -144,6 +160,12 @@ Control::Control (RangedAudioParameter& param, const String& text, Slider::Slide
     pot.onValueChange = [this] { repaint(); };
 }
 
+void Control::makeHardware (Colour c)
+{
+    ink = c;
+    pot.getProperties().set ("hardware", c.toString());
+}
+
 void Control::resized()
 {
     auto r = getLocalBounds();
@@ -156,7 +178,7 @@ void Control::paint (Graphics& g)
 {
     const auto& t = Look::of (*this);
     const bool live = pot.isMouseOverOrDragging();
-    g.setColour (live ? t.accent.interpolatedWith (t.ink, t.knobSides > 0 ? 0.0f : 0.25f) : t.ink);
+    g.setColour (ink ? *ink : live ? t.accent.interpolatedWith (t.ink, t.knobSides > 0 ? 0.0f : 0.25f) : t.ink);
     g.setFont (uiFont (live ? Face::narrowBold : Face::narrow, 15.5f));
     auto r = getLocalBounds();
     const auto text = live ? pot.getTextFromValue (pot.getValue()) : label;
@@ -285,7 +307,7 @@ void MicPad::paint (Graphics& g)
         const auto dot = Rectangle<float> (24, 24).withCentre (c);
         g.fillEllipse (dot);
         if (held == m) { g.setColour (t.ink); g.drawEllipse (dot.expanded (3), 1.5f); }
-        g.setColour (m == 0 && t.knobSides > 0 ? t.ground : Colours::white);
+        g.setColour (m == 0 ? (t.rig == mdsp::Ember ? Colours::white : t.ground) : t.rig == mdsp::Fathom ? t.ground : Colours::white);
         g.setFont (uiFont (Face::narrowBold, 16));
         g.drawText (m == 0 ? "A" : "B", dot, Justification::centred, false);
     }
@@ -312,6 +334,56 @@ void MicPad::mouseUp (const MouseEvent&)
     links[(size_t) held * 2 + 1]->endGesture();
     held = -1;
     repaint();
+}
+
+//==============================================================================
+Chooser::Chooser (RangedAudioParameter& param, StringArray n)
+    : names (std::move (n)), link (param, [this] (float v) { current = jlimit (0, names.size() - 1, roundToInt (v)); setButtonText (names[current]); })
+{
+    setTitle (param.getName (64));
+    onClick = [this]
+    {
+        PopupMenu menu;
+        for (int i = 0; i < names.size(); ++i) menu.addItem (i + 1, names[i], true, i == current);
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<Chooser> (this)] (int id) { if (safe != nullptr && id > 0) safe->link.setValueAsCompleteGesture ((float) (id - 1)); });
+    };
+    link.sendInitialUpdate();
+}
+
+IrPicker::IrPicker (Processor& p, int r, std::function<void (String)> report) : proc (p), rig (r), say (std::move (report))
+{
+    load.setTooltip ("Use your own speaker impulse response (WAV or AIFF) in place of the built-in cabinet.");
+    addAndMakeVisible (load);
+    addChildComponent (clear);
+    clear.onClick = [this] { proc.clearIr (rig); refresh(); };
+    load.onClick = [this]
+    {
+        chooser = std::make_unique<FileChooser> ("Choose a speaker impulse response", proc.irFile (rig), "*.wav;*.aif;*.aiff");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
+        {
+            if (fc.getResult() == File()) return;
+            if (const auto error = proc.loadIr (rig, fc.getResult()); error.isNotEmpty()) say (error);
+            refresh();
+        });
+    };
+}
+
+void IrPicker::refresh()
+{
+    const auto file = proc.irFile (rig);
+    if (file == shown) return;
+    shown = file;
+    load.setButtonText (loaded() ? file.getFileNameWithoutExtension() : "Load IR...");
+    clear.setVisible (loaded());
+    if (onChange) onChange();
+}
+
+void IrPicker::resized()
+{
+    auto r = getLocalBounds();
+    load.setBounds (r.removeFromRight (150));
+    r.removeFromRight (6);
+    clear.setBounds (r.removeFromRight (76));
 }
 
 //==============================================================================

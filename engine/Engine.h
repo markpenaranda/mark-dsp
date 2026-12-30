@@ -23,6 +23,7 @@ public:
     void process (const float* in, const float* gate, float* l, float* r, int n);
     CabConvolver cab;
     int latency() const { return over.latency(); }
+    float wahTravel() const { return wah.travel(); }
 
 private:
     void update (bool all);
@@ -36,6 +37,7 @@ private:
     int model = 0, space = 0;
     std::array<bool, 10> asleep {};
 
+    Wah wah;
     Compressor comp;
     TouchFilter filter;
     Boost boost;
@@ -72,6 +74,7 @@ public:
     // Meters: peak since last read.
     float takeInputPeak()  { return inPeak.exchange (0); }
     float takeOutputPeak() { return outPeak.exchange (0); }
+    float wahTravel() const { return wahState.load(); } // 0 heel to 1 toe
     bool gateOpen() const  { return gateState.load() > 0.5f; }
 
     /** Copies the most recent input samples for the tuner. A torn read only costs one tuner frame. */
@@ -86,7 +89,7 @@ private:
     Gate gate;
     Doubler dbl;
     OnePole dcIn;
-    std::atomic<float> inPeak { 0 }, outPeak { 0 }, gateState { 0 };
+    std::atomic<float> inPeak { 0 }, outPeak { 0 }, gateState { 0 }, wahState { 0 };
     std::vector<std::atomic<float>> recent;
     std::atomic<unsigned> recentPos { 0 };
 };

@@ -3,6 +3,13 @@
 namespace mdsp
 {
 static const std::array<ParamSpec, kNumRigParams> rigSpecs { {
+    { "wah_on", "On", Kind::toggle, 0, 1, 0, 0 },
+    { "wah_position", "Position", Kind::amount, 0, 10, 4, 0 },
+    { "wah_auto", "Auto", Kind::toggle, 0, 1, 0, 0 },
+    { "wah_sense", "Sensitivity", Kind::amount, 0, 10, 5, 0 },
+    { "wah_attack", "Attack", Kind::millis, 1, 600, 20, 40 },
+    { "wah_release", "Release", Kind::millis, 20, 1500, 180, 220 },
+
     { "comp_on", "On", Kind::toggle, 0, 1, 0, 0 },
     { "comp_sustain", "Sustain", Kind::amount, 0, 10, 4, 0 },
     { "comp_attack", "Attack", Kind::millis, 1, 60, 12, 12 },
@@ -43,13 +50,20 @@ static const std::array<ParamSpec, kNumRigParams> rigSpecs { {
 
     { "cab_on", "On", Kind::toggle, 0, 1, 1, 0 },
     { "cab_model", "Cabinet", Kind::choice, 0, 1, 0, 0 },
+    { "mic_a_on", "On", Kind::toggle, 0, 1, 1, 0 },
+    { "mic_a_type", "Microphone", Kind::choice, 0, 3, 0, 0 },
     { "mic_a_pos", "Position", Kind::amount, 0, 10, 3, 0 },
     { "mic_a_dist", "Distance", Kind::amount, 0, 10, 2, 0 },
     { "mic_a_level", "Level", Kind::decibels, -40, 6, 0, -9 },
+    { "mic_a_pan", "Pan", Kind::pan, -100, 100, -30, 0 },
+    { "mic_a_phase", "Flip phase", Kind::toggle, 0, 1, 0, 0 },
+    { "mic_b_on", "On", Kind::toggle, 0, 1, 1, 0 },
+    { "mic_b_type", "Microphone", Kind::choice, 0, 3, 1, 0 },
     { "mic_b_pos", "Position", Kind::amount, 0, 10, 4, 0 },
     { "mic_b_dist", "Distance", Kind::amount, 0, 10, 3, 0 },
     { "mic_b_level", "Level", Kind::decibels, -40, 6, -6, -9 },
-    { "cab_width", "Width", Kind::percent, 0, 100, 30, 0 },
+    { "mic_b_pan", "Pan", Kind::pan, -100, 100, 30, 0 },
+    { "mic_b_phase", "Flip phase", Kind::toggle, 0, 1, 0, 0 },
 
     { "eq_on", "On", Kind::toggle, 0, 1, 0, 0 },
     { "eq_1", "1", Kind::decibels, -12, 12, 0, 0 },
@@ -78,7 +92,7 @@ static const std::array<ParamSpec, kNumRigParams> rigSpecs { {
 } };
 
 static const std::array<ParamSpec, kNumGlobalParams> globalSpecs { {
-    { "rig", "Rig", Kind::choice, 0, 1, 0, 0 },
+    { "rig", "Rig", Kind::choice, 0, kNumRigs - 1, 0, 0 },
     { "input_gain", "Input", Kind::decibels, -24, 24, 0, 0 },
     { "gate_on", "Gate", Kind::toggle, 0, 1, 1, 0 },
     { "gate_threshold", "Threshold", Kind::decibels, -90, -20, -66, 0 },
@@ -100,6 +114,12 @@ static const std::array<RigInfo, kNumRigs> rigs { {
       { "4x12 closed back", "2x12 closed back" },
       { 65, 130, 320, 800, 1800, 4000, 7500 },
       "Clamp", "", "Shim", "Tighten", "Rivet", "Burr", "Chorus", false, true },
+    { "fathom", "Fathom", "Bass: round, quick and punchy under the fingers",
+      { "Buoy", "Keel", "Riptide" },
+      { "Clear and snappy", "Warm and round", "Growl on solid lows" },
+      { "4x10 sealed", "1x15 ported" },
+      { 40, 80, 160, 400, 900, 2200, 5000 },
+      "Ballast", "Gulper", "Swell", "Thump", "Barnacle", "", "Chorus", true, false },
 } };
 
 const ParamSpec& rigParam (int p)     { return rigSpecs[(size_t) p]; }
@@ -109,6 +129,12 @@ const RigInfo& rigInfo (int rig)      { return rigs[(size_t) rig]; }
 const std::array<const char*, 3>& reverbTypes()
 {
     static const std::array<const char*, 3> types { "Room", "Plate", "Hall" };
+    return types;
+}
+
+const std::array<const char*, 4>& micTypes()
+{
+    static const std::array<const char*, 4> types { "Dynamic", "Ribbon", "Condenser", "Big dynamic" };
     return types;
 }
 
@@ -133,6 +159,26 @@ float specDefault (int rig, int p)
             case EqLowCut:     return 70;
             case EqHighCut:    return 11000;
             case ReverbOn:     return 0;
+            default: break;
+        }
+    if (rig == Fathom)
+        switch (p)
+        {
+            case CompOn:       return 1;
+            case CompSustain:  return 3.5f;
+            case CompAttack:   return 25;
+            case AmpDepth:     return 4;
+            case MicAType:     return 3; // big dynamic for the bottom, condenser for the string
+            case MicBType:     return 2;
+            case MicAPos:      return 3.5f;
+            case MicBPos:      return 2.5f;
+            case MicBLevel:    return -8;
+            case MicAPan:      return 0; // bass stays in the middle
+            case MicBPan:      return 0;
+            case ModRate:      return 0.6f;
+            case EqLowCut:     return 28;
+            case ReverbOn:     return 0;
+            case ReverbMix:    return 10;
             default: break;
         }
     return rigParam (p).def;

@@ -26,7 +26,7 @@ juce_add_binary_data(MarkDSPAssets SOURCES
     assets/BarlowCondensed-Medium.ttf assets/BarlowCondensed-SemiBold.ttf)
 set_target_properties(MarkDSPAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-target_sources(MarkDSPApp PRIVATE Processor.cpp Presets.cpp Widgets.cpp Editor.cpp StandaloneApp.cpp)
+target_sources(MarkDSPApp PRIVATE Processor.cpp Presets.cpp Widgets.cpp Gear.cpp VisualView.cpp Editor.cpp StandaloneApp.cpp)
 target_compile_definitions(MarkDSPApp PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

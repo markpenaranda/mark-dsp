@@ -161,15 +161,38 @@ public:
     void systemRequestedQuit() override  { quit(); }
 
 private:
-    /** Renders the interface of both rigs to PNG files, with a test tone playing. Used by CI. */
+    /** Saved settings come back as they were, and version 0.1 settings (one Width knob) become two pans. */
+    static bool stateSurvives()
+    {
+        auto near = [] (float a, float b) { return std::abs (a - b) < 0.5f; };
+        Processor a, b, c;
+        auto& gain = a.rigParameter (mdsp::Fathom, mdsp::AmpGain);
+        gain.setValueNotifyingHost (gain.convertTo0to1 (8));
+        a.state.state.setProperty ("view", 1, nullptr);
+        MemoryBlock block;
+        a.getStateInformation (block);
+        b.setStateInformation (block.getData(), (int) block.getSize());
+        const bool same = near (b.readRig (mdsp::Fathom)[mdsp::AmpGain], 8) && (int) b.state.state.getProperty ("view") == 1;
+
+        const auto xml = XmlDocument::parse ("<MarkDSP><PARAM id=\"ember.cab_width\" value=\"70\"/><PARAM id=\"ember.amp_gain\" value=\"3\"/></MarkDSP>");
+        AudioProcessor::copyXmlToBinary (*xml, block);
+        c.setStateInformation (block.getData(), (int) block.getSize());
+        const auto old = c.readRig (mdsp::Ember);
+        const bool upgraded = near (old[mdsp::MicAPan], -70) && near (old[mdsp::MicBPan], 70) && near (old[mdsp::AmpGain], 3) && near (old[mdsp::AmpMid], 5);
+        if (! same || ! upgraded) std::cerr << "Saved settings did not load correctly: " << same << upgraded << std::endl;
+        return same && upgraded;
+    }
+
+    /** Renders the interface of every rig, page by page, to PNG files, with a test tone playing. Used by CI. */
     static bool snapshot (const File& folder)
     {
         if (! folder.createDirectory()) return false;
-        bool ok = true;
+        bool ok = stateSurvives();
         for (int rig = 0; rig < mdsp::kNumRigs; ++rig)
         {
             Processor p;
-            p.globalParameter (mdsp::RigSelect).setValueNotifyingHost ((float) rig);
+            auto& select = p.globalParameter (mdsp::RigSelect);
+            select.setValueNotifyingHost (select.convertTo0to1 ((float) rig));
             p.prepareToPlay (48000, 512);
             AudioBuffer<float> b (2, 512);
             MidiBuffer m;
@@ -181,17 +204,25 @@ private:
                 peak = jmax (peak, b.getMagnitude (0, 512));
             }
             ok = ok && peak > 0.02f && peak <= 1.0f;
-            std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
-            for (int k = 0; k < 8; ++k)
+            // Wah and effects on, so their pages show live gear.
+            for (int q : { mdsp::WahOn, mdsp::CompOn, mdsp::DriveOn, mdsp::ModOn, mdsp::DelayOn, mdsp::EqOn }) p.rigParameter (rig, q).setValueNotifyingHost (1);
+            static const char* const pages[] = { "wah", "pedals", "amp", "cabinet", "eq", "effects", "technical" };
+            for (int page = 0; page < 7; ++page)
             {
-                Thread::sleep (40);
-                Timer::callPendingTimersSynchronously();
+                p.state.state.setProperty ("view", page == 6 ? 1 : 0, nullptr);
+                std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
+                if (page < 6) static_cast<Editor*> (e.get())->showPage (page);
+                for (int k = 0; k < 7; ++k)
+                {
+                    Thread::sleep (36);
+                    Timer::callPendingTimersSynchronously();
+                }
+                const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 1.5f);
+                const auto file = folder.getChildFile (String (mdsp::rigInfo (rig).key) + "-" + pages[page] + ".png");
+                file.deleteFile();
+                FileOutputStream out (file);
+                ok = ok && out.openedOk() && PNGImageFormat().writeImageToStream (image, out);
             }
-            const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
-            const auto file = folder.getChildFile (String (mdsp::rigInfo (rig).key) + ".png");
-            file.deleteFile();
-            FileOutputStream out (file);
-            ok = ok && out.openedOk() && PNGImageFormat().writeImageToStream (image, out);
         }
         return ok;
     }
