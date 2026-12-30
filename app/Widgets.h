@@ -1,11 +1,12 @@
 #pragma once
 #include "Processor.h"
 
-/** Colours for one rig. Ember is painted enamel, Girder is site steel. */
+/** Colours for one rig. Ember is painted enamel, Girder is site steel, Fathom is a boat at dusk. */
 struct Theme
 {
     juce::Colour ground, panel, edge, ink, faint, accent, knob, pointer, well;
     int knobSides; // 0 draws a round knob
+    int rig;
 };
 const Theme& themeFor (int rig);
 
@@ -38,6 +39,8 @@ public:
     Control (juce::RangedAudioParameter&, const juce::String& label, juce::Slider::SliderStyle = juce::Slider::RotaryHorizontalVerticalDrag);
     void resized() override;
     void paint (juce::Graphics&) override;
+    /** Switches to the realistic knob of the visual interface, with labels in this colour. */
+    void makeHardware (juce::Colour ink);
 private:
     struct Pot final : juce::Slider
     {
@@ -47,6 +50,7 @@ private:
         void mouseUp (const juce::MouseEvent& e) override    { Slider::mouseUp (e); touched(); }
     };
     juce::String label;
+    std::optional<juce::Colour> ink;
     Pot pot;
     std::unique_ptr<juce::SliderParameterAttachment> link;
 };
@@ -95,6 +99,41 @@ private:
     float value[4] {};
     std::vector<std::unique_ptr<juce::ParameterAttachment>> links;
     int held = -1;
+};
+
+/** Button that shows a choice and opens a menu to change it. */
+class Chooser final : public juce::TextButton
+{
+public:
+    Chooser (juce::RangedAudioParameter&, juce::StringArray names);
+private:
+    juce::StringArray names;
+    int current = 0;
+    juce::ParameterAttachment link;
+};
+
+/** Loads or removes the user's own cabinet impulse response. */
+class IrPicker final : public juce::Component
+{
+public:
+    IrPicker (Processor&, int rig, std::function<void (juce::String)> report);
+    void refresh();
+    bool loaded() const { return shown != juce::File(); }
+    void resized() override;
+    std::function<void()> onChange;
+private:
+    Processor& proc;
+    const int rig;
+    std::function<void (juce::String)> say;
+    juce::TextButton load { "Load IR..." }, clear { "Remove" };
+    juce::File shown;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+/** One of the two interchangeable interfaces for a rig. */
+struct RigView : juce::Component
+{
+    virtual void tick() = 0; // 30 times a second
 };
 
 /** Horizontal level bar in dBFS. */

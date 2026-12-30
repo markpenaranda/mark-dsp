@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "VisualView.h"
 
 using namespace juce;
 using namespace mdsp;
@@ -70,13 +71,18 @@ void spread (Rectangle<int> r, const std::vector<Control*>& items)
     for (auto* c : items) c->setBounds (r.removeFromLeft (w));
 }
 
-/** Every module of one rig, all visible at once. */
-class Board final : public Component
+/** The technical interface: every module of one rig, all visible at once. */
+class Board final : public RigView
 {
 public:
     Board (Processor& p, int rigId, std::function<void (String)> report) : proc (p), rig (rigId), say (std::move (report))
     {
         const auto& info = rigInfo (rig);
+        wah = card ("Wah", {}, WahOn);
+        auto* automatic = wah->add (std::make_unique<Lamp> (p.rigParameter (rig, WahAuto), "Auto", true));
+        std::vector<Control*> w { knob (*wah, WahPosition), knob (*wah, WahSense, "Sense"), knob (*wah, WahAttack), knob (*wah, WahRelease) };
+        wah->layout = [this, w, automatic] (Rectangle<int> r) { automatic->setBounds (wah->headRight (70)); spread (r.reduced (0, 4), w); };
+
         pedal (info.comp, "Compressor", CompOn, { CompSustain, CompAttack, CompLevel });
         if (info.hasFilter) pedal (info.filter, "Touch filter", FilterOn, { FilterSense, FilterRange, FilterReso });
         pedal (info.boost, "Boost", BoostOn, { BoostLevel, BoostShape }, info.boostShape);
@@ -133,6 +139,7 @@ public:
         constexpr int gap = 12;
         auto r = getLocalBounds();
         auto top = r.removeFromTop (158);
+        wah->setBounds (top.removeFromLeft (276)); top.removeFromLeft (gap);
         const int w = (top.getWidth() - gap * ((int) pedals.size() - 1)) / (int) pedals.size();
         for (auto* c : pedals) { c->setBounds (top.removeFromLeft (w)); top.removeFromLeft (gap); }
         r.removeFromTop (gap);
@@ -147,17 +154,7 @@ public:
         cab->setBounds (r);
     }
 
-    void refreshIr()
-    {
-        const auto file = proc.irFile (rig);
-        if (file == shownIr) return;
-        shownIr = file;
-        const bool loaded = file != File();
-        irButton->setButtonText (loaded ? file.getFileNameWithoutExtension() : "Load IR...");
-        irClear->setVisible (loaded);
-        for (Component* c : { (Component*) pad, (Component*) boxes, (Component*) levelA, (Component*) levelB, (Component*) width }) c->setEnabled (! loaded), c->setVisible (! loaded);
-        irNote->setVisible (loaded);
-    }
+    void tick() override { ir->refresh(); }
 
 private:
     template <size_t N> static StringArray names (const std::array<const char*, N>& a) { StringArray s; for (auto* n : a) s.add (n); return s; }
@@ -198,47 +195,44 @@ private:
     void buildCab (const RigInfo& info)
     {
         cab = card ("Cabinet", {}, CabOn);
-        boxes = cab->add (std::make_unique<Picker> (proc.rigParameter (rig, CabModel), names (info.cabs)));
-        pad = cab->add (std::make_unique<MicPad> (proc, rig));
-        levelA = knob (*cab, MicALevel, "Mic A");
-        levelB = knob (*cab, MicBLevel, "Mic B");
-        width = knob (*cab, CabWidth);
-        irButton = cab->add (std::make_unique<TextButton> ("Load IR..."));
-        irButton->setTooltip ("Use your own speaker impulse response (WAV or AIFF) in place of the built-in cabinet.");
-        irClear = cab->add (std::make_unique<TextButton> ("Remove"));
-        irClear->setVisible (false);
-        irNote = cab->add (std::make_unique<Label> (String(), "Your impulse response replaces the built-in cabinet and microphones."));
-        irNote->setFont (uiFont (Face::body, 16));
-        irNote->setJustificationType (Justification::centred);
-        irNote->setVisible (false);
-        irButton->onClick = [this] { chooseIr(); };
-        irClear->onClick = [this] { proc.clearIr (rig); refreshIr(); };
-        cab->layout = [this] (Rectangle<int> r)
+        auto* boxes = cab->add (std::make_unique<Picker> (proc.rigParameter (rig, CabModel), names (info.cabs)));
+        auto* pad = cab->add (std::make_unique<MicPad> (proc, rig));
+        std::vector<Component*> builtIn { boxes, pad }, strip[2];
+        for (int m = 0; m < 2; ++m)
         {
-            auto head = cab->headRight (250);
-            irButton->setBounds (head.removeFromRight (150));
-            head.removeFromRight (6);
-            irClear->setBounds (head.removeFromRight (76));
-            irNote->setBounds (r);
+            const int off = m * kMicStride;
+            strip[m] = { cab->add (std::make_unique<Lamp> (proc.rigParameter (rig, MicAOn + off), m == 0 ? "A" : "B", true)),
+                         cab->add (std::make_unique<Chooser> (proc.rigParameter (rig, MicAType + off), names (micTypes()))),
+                         cab->add (std::make_unique<Lamp> (proc.rigParameter (rig, MicAPhase + off), "Flip", true)),
+                         knob (*cab, MicALevel + off), knob (*cab, MicAPan + off) };
+            builtIn.insert (builtIn.end(), strip[m].begin(), strip[m].end());
+        }
+        ir = cab->add (std::make_unique<IrPicker> (proc, rig, say));
+        auto* note = cab->add (std::make_unique<Label> (String(), "Your impulse response replaces the built-in cabinet and microphones."));
+        note->setFont (uiFont (Face::body, 16));
+        note->setJustificationType (Justification::centred);
+        note->setVisible (false);
+        ir->onChange = [this, builtIn, note] { for (auto* c : builtIn) c->setVisible (! ir->loaded()); note->setVisible (ir->loaded()); };
+        cab->layout = [=, this, a = strip[0], b = strip[1]] (Rectangle<int> r)
+        {
+            ir->setBounds (cab->headRight (250));
+            note->setBounds (r);
             boxes->setBounds (r.removeFromTop (28).reduced (0, 1));
-            r.removeFromTop (8);
-            auto side = r.removeFromRight (150);
-            pad->setBounds (r);
-            auto a = side.removeFromTop (side.getHeight() / 2);
-            spread (a.withTrimmedLeft (6), { levelA, levelB });
-            width->setBounds (side.withTrimmedLeft (6).withSizeKeepingCentre (76, side.getHeight()));
+            r.removeFromTop (6);
+            auto side = r.removeFromRight (206);
+            pad->setBounds (r.withTrimmedRight (6));
+            const int half = side.getHeight() / 2;
+            for (auto& s : { a, b })
+            {
+                auto row = side.removeFromTop (half);
+                auto head = row.removeFromTop (28);
+                s[0]->setBounds (head.removeFromLeft (44));
+                s[2]->setBounds (head.removeFromRight (58));
+                s[1]->setBounds (head.reduced (0, 1));
+                s[3]->setBounds (row.removeFromLeft (row.getWidth() / 2));
+                s[4]->setBounds (row);
+            }
         };
-    }
-
-    void chooseIr()
-    {
-        chooser = std::make_unique<FileChooser> ("Choose a speaker impulse response", proc.irFile (rig), "*.wav;*.aif;*.aiff");
-        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
-        {
-            if (fc.getResult() == File()) return;
-            if (const auto error = proc.loadIr (rig, fc.getResult()); error.isNotEmpty()) say (error);
-            refreshIr();
-        });
     }
 
     Processor& proc;
@@ -246,14 +240,8 @@ private:
     std::function<void (String)> say;
     std::vector<std::unique_ptr<Card>> cards;
     std::vector<Card*> pedals;
-    Card *amp {}, *mod {}, *cab {}, *eq {}, *delay {}, *verb {};
-    MicPad* pad {};
-    Picker* boxes {};
-    Control *levelA {}, *levelB {}, *width {};
-    TextButton *irButton {}, *irClear {};
-    Label* irNote {};
-    File shownIr;
-    std::unique_ptr<FileChooser> chooser;
+    Card *amp {}, *mod {}, *cab {}, *eq {}, *delay {}, *verb {}, *wah {};
+    IrPicker* ir {};
 };
 
 /** Always-on tuner. Click it to silence the output while tuning. */
@@ -357,12 +345,12 @@ class Editor::Canvas final : public Component
 {
 public:
     Canvas (Processor& p, Look& l) : proc (p), look (l), tuner (p),
-        rigs (p.globalParameter (RigSelect), { rigInfo (Ember).name, rigInfo (Girder).name }),
+        rigs (p.globalParameter (RigSelect), { rigInfo (Ember).name, rigInfo (Girder).name, rigInfo (Fathom).name }),
         input (p.globalParameter (InputGain), "Input"), output (p.globalParameter (OutputGain), "Output"),
         gate (p.globalParameter (GateOn), "Gate", true), gateLevel (p.globalParameter (GateThreshold), "Opens at", Slider::LinearHorizontal),
         doubler (p.globalParameter (DoublerOn), "Doubler", true), doublerWidth (p.globalParameter (DoublerWidth), "Width", Slider::LinearHorizontal)
     {
-        for (Component* c : std::initializer_list<Component*> { &tuner, &rigs, &input, &output, &gate, &gateLevel, &doubler, &doublerWidth, &inMeter, &outMeter, &prev, &next, &presetName, &save, &audio })
+        for (Component* c : std::initializer_list<Component*> { &tuner, &rigs, &input, &output, &gate, &gateLevel, &doubler, &doublerWidth, &inMeter, &outMeter, &prev, &next, &presetName, &save, &audio, &viewVisual, &viewTechnical })
             addAndMakeVisible (c);
         addChildComponent (notice);
         doubler.setTooltip ("Delays the right side slightly so one guitar sounds like two takes. Best on headphones or stereo speakers.");
@@ -374,6 +362,10 @@ public:
         audio.onClick = [this] { if (host) host->openSettings(); };
         notice.action.onClick = [this] { proc.inputMuted = false; };
         audio.setVisible (false);
+        viewVisual.setTooltip ("Pedals, amps and cabinets you can grab, one page at a time.");
+        viewTechnical.setTooltip ("Every control on one screen.");
+        viewVisual.onClick = [this] { proc.state.state.setProperty ("view", 0, nullptr); rebuild(); };
+        viewTechnical.onClick = [this] { proc.state.state.setProperty ("view", 1, nullptr); rebuild(); };
         rebuild();
         matchPreset();
     }
@@ -383,12 +375,13 @@ public:
     void tick()
     {
         if (proc.currentRig() != shownRig) { rebuild(); matchPreset(); }
+        if (wantedView() != shownView) rebuild();
+        board->tick();
         inMeter.push (proc.engine.takeInputPeak());
         outMeter.push (proc.engine.takeOutputPeak());
         if (++count % 2 == 0) tuner.update();
         if (count % 6 == 0)
         {
-            board->refreshIr();
             const bool dirty = loaded.name.isNotEmpty() && (proc.readRig (shownRig) != loadedValues || proc.irFile (shownRig) != loaded.ir);
             const auto text = (loaded.name.isEmpty() ? String ("Presets") : loaded.name) + (dirty ? " (edited)" : "");
             if (presetName.getButtonText() != text) presetName.setButtonText (text);
@@ -398,6 +391,8 @@ public:
         notice.show (noticeAge > 0 ? message : muted ? host->muteReason() : String(), muted && noticeAge == 0);
         if (count % 30 == 0) repaint (footer());
     }
+
+    void showPage (int p) { page = p; rebuild(); }
 
     void say (const String& text) { message = text; noticeAge = 150; }
 
@@ -425,13 +420,15 @@ public:
 
     void resized() override
     {
-        rigs.setBounds (148, 14, 200, 40);
-        prev.setBounds (384, 14, 36, 40);
-        presetName.setBounds (424, 14, 300, 40);
-        next.setBounds (728, 14, 36, 40);
-        save.setBounds (772, 14, 76, 40);
-        tuner.setBounds (980, 10, 240, 48);
-        if (board) board->setBounds (20, 68, baseWidth - 40, 666);
+        rigs.setBounds (144, 14, 246, 40);
+        prev.setBounds (408, 14, 34, 40);
+        presetName.setBounds (446, 14, 236, 40);
+        next.setBounds (686, 14, 34, 40);
+        save.setBounds (726, 14, 62, 40);
+        viewVisual.setBounds (812, 14, 74, 40);
+        viewTechnical.setBounds (888, 14, 86, 40);
+        tuner.setBounds (996, 10, 224, 48);
+        if (board) board->setBounds (shownView == 0 ? Rectangle<int> (0, 66, baseWidth, baseHeight - 66 - 76) : Rectangle<int> (20, 68, baseWidth - 40, 666));
 
         auto f = footer().reduced (20, 6).withTrimmedTop (2);
         auto left = f.removeFromLeft (300), right = f.removeFromRight (300);
@@ -449,13 +446,19 @@ public:
     }
 
 private:
+    int wantedView() const { return (int) proc.state.state.getProperty ("view", 0) == 1 ? 1 : 0; }
     static Rectangle<int> footer() { return { 0, baseHeight - 76, baseWidth, 76 }; }
 
     void rebuild()
     {
         shownRig = proc.currentRig();
         look.setTheme (themeFor (shownRig));
-        board = std::make_unique<Board> (proc, shownRig, [this] (String s) { say (s); });
+        shownView = wantedView();
+        viewVisual.setToggleState (shownView == 0, dontSendNotification);
+        viewTechnical.setToggleState (shownView == 1, dontSendNotification);
+        const auto report = [this] (String s) { say (s); };
+        if (shownView == 0) board = createVisualView (proc, shownRig, page, report);
+        else                board = std::make_unique<Board> (proc, shownRig, report);
         addAndMakeVisible (*board);
         board->toBack();
         resized();
@@ -514,8 +517,9 @@ private:
                 if (p.rig == rig) { list->push_back (p); menu.addItem ((int) list->size(), p.name, true, p.name == loaded.name && p.file == loaded.file); }
         };
         const auto mine = userPresets();
-        for (int r : { shownRig, 1 - shownRig })
+        for (int k = 0; k < kNumRigs; ++k)
         {
+            const int r = (shownRig + k) % kNumRigs; // the current rig comes first
             menu.addSectionHeader (rigInfo (r).name);
             addAll (factoryPresets(), r);
             addAll (mine, r);
@@ -574,8 +578,8 @@ private:
     Lamp gate; Control gateLevel;
     Lamp doubler; Control doublerWidth;
     Meter inMeter, outMeter;
-    TextButton prev { "<" }, next { ">" }, presetName { "Presets" }, save { "Save" }, audio { "Audio settings" };
-    std::unique_ptr<Board> board;
+    TextButton prev { "<" }, next { ">" }, presetName { "Presets" }, save { "Save" }, audio { "Audio settings" }, viewVisual { "Visual" }, viewTechnical { "Technical" };
+    std::unique_ptr<RigView> board;
     std::unique_ptr<AlertWindow> dialog;
     ScopedMessageBox box;
     Preset loaded;
@@ -583,7 +587,7 @@ private:
     Notice notice;
     String message;
     Rectangle<int> statusArea;
-    int shownRig = 0, count = 0, noticeAge = 0;
+    int shownRig = 0, shownView = 0, page = 1, count = 0, noticeAge = 0;
 };
 
 //==============================================================================
@@ -608,6 +612,7 @@ Editor::~Editor()
 }
 
 void Editor::setHostPanel (HostPanel* h) { canvas->setHost (h); }
+void Editor::showPage (int p)            { canvas->showPage (p); }
 void Editor::paint (Graphics& g)         { g.fillAll (look.theme().ground); }
 void Editor::timerCallback()             { canvas->tick(); }
 

@@ -18,6 +18,7 @@ const std::vector<Preset>& factoryPresets()
         make ("Slow Burn Lead", Ember, { { AmpModel, 1 }, { AmpGain, 5.5f }, { AmpMid, 6.5f }, { DriveOn, 1 }, { DriveGain, 4 }, { DriveTone, 5.5f }, { DelayOn, 1 }, { DelayTime, 410 }, { DelayFeedback, 28 }, { DelayMix, 18 }, { ReverbMix, 20 } }),
         make ("Rubber Pocket", Ember, { { AmpModel, 0 }, { AmpGain, 4.5f }, { FilterOn, 1 }, { FilterSense, 6 }, { FilterRange, 5 }, { CompOn, 1 }, { CompSustain, 4 }, { ReverbMix, 10 } }),
         make ("Lantern Sway", Ember, { { AmpModel, 1 }, { AmpGain, 3.5f }, { ModOn, 1 }, { ModRate, 4.6f }, { ModDepth, 5 }, { ReverbType, 2 }, { ReverbDecay, 3.2f }, { ReverbMix, 28 } }),
+        make ("Talking Kettle", Ember, { { AmpModel, 1 }, { AmpGain, 4.5f }, { WahOn, 1 }, { WahAuto, 1 }, { WahPosition, 1 }, { WahSense, 6 }, { ReverbMix, 12 } }),
         make ("Struck Match", Ember, { { AmpModel, 2 }, { AmpGain, 6 }, { AmpTreble, 5.5f }, { BoostOn, 1 }, { BoostLevel, 5 }, { ReverbMix, 12 } }),
 
         make ("Load Bearing", Girder, {}),
@@ -26,6 +27,13 @@ const std::vector<Preset>& factoryPresets()
         make ("High Steel Solo", Girder, { { AmpGain, 6.5f }, { AmpMid, 6.5f }, { AmpPresence, 5.5f }, { DelayOn, 1 }, { DelayTime, 430 }, { DelayFeedback, 34 }, { DelayMix, 24 }, { ReverbOn, 1 }, { ReverbType, 2 }, { ReverbMix, 20 } }),
         make ("Clear Span", Girder, { { AmpModel, 0 }, { AmpGain, 4.5f }, { AmpLevel, 8 }, { DriveOn, 0 }, { CompOn, 1 }, { CompSustain, 5 }, { ModOn, 1 }, { ModDepth, 4 }, { DelayOn, 1 }, { DelayTime, 480 }, { DelayPingPong, 1 }, { ReverbOn, 1 }, { ReverbType, 2 }, { ReverbDecay, 3.5f }, { ReverbMix, 26 } }),
         make ("Rust Bucket", Girder, { { AmpModel, 1 }, { AmpGain, 4 }, { DriveOn, 0 }, { DistOn, 1 }, { DistGain, 6 }, { DistTone, 4.5f }, { AmpTreble, 4.5f } }),
+
+        make ("Dockside", Fathom, {}),
+        make ("Quick Fingers", Fathom, { { AmpModel, 0 }, { AmpGain, 4.5f }, { AmpMid, 6 }, { AmpTreble, 5.5f }, { CompSustain, 5 }, { CompAttack, 18 }, { MicBLevel, -4 }, { EqOn, 1 }, { Eq5, 2 }, { Eq3, -1.5f } }),
+        make ("Pocket Quack", Fathom, { { AmpModel, 0 }, { FilterOn, 1 }, { FilterSense, 6 }, { FilterRange, 5.5f }, { FilterReso, 5 }, { CompSustain, 4 } }),
+        make ("Warm Bilge", Fathom, { { AmpModel, 1 }, { AmpGain, 4.5f }, { AmpTreble, 3.5f }, { CabModel, 1 }, { MicBLevel, -14 } }),
+        make ("Undertow", Fathom, { { AmpModel, 2 }, { AmpGain, 5.5f }, { DriveOn, 1 }, { DriveGain, 4 }, { CompSustain, 4 } }),
+        make ("Night Ferry", Fathom, { { AmpModel, 1 }, { ModOn, 1 }, { ModDepth, 4 }, { ReverbOn, 1 }, { ReverbType, 1 }, { ReverbMix, 14 } }),
     };
     return list;
 }
@@ -49,7 +57,8 @@ static bool readPreset (const juce::File& file, Preset& p)
     if (file.getSize() > 1 << 20) return false;
     const auto json = juce::JSON::parse (file);
     const auto rigKey = json["rig"].toString();
-    p.rig = rigKey == rigInfo (Girder).key ? Girder : rigKey == rigInfo (Ember).key ? Ember : -1;
+    p.rig = -1;
+    for (int r = 0; r < kNumRigs; ++r) if (rigKey == rigInfo (r).key) p.rig = r;
     if (p.rig < 0) return false;
     p.name = file.getFileNameWithoutExtension();
     p.file = file;
@@ -62,6 +71,13 @@ static bool readPreset (const juce::File& file, Preset& p)
             const float v = (float) (double) values->getProperty (s.id);
             if (std::isfinite (v)) p.values[(size_t) i] = juce::jlimit (s.min, s.max, v);
         }
+    // Presets from 0.1 had one Width control where there are now two pans.
+    if (const auto width = json["values"]["cab_width"]; ! width.isVoid())
+    {
+        const float w = juce::jlimit (0.0f, 100.0f, (float) (double) width);
+        p.values[MicAPan] = -w;
+        p.values[MicBPan] = w;
+    }
     const auto ir = json["ir"].toString();
     if (juce::File::isAbsolutePath (ir)) p.ir = juce::File (ir);
     return true;

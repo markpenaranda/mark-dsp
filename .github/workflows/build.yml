@@ -25,11 +25,30 @@ jobs:
           test "$(lipo -archs "$APP/Contents/MacOS/Mark DSP")" = arm64
           /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$APP/Contents/Info.plist"
           "$APP/Contents/MacOS/Mark DSP" --snapshot snapshots
-          ditto -c -k --keepParent "$APP" "Mark-DSP-mac.zip"
+      - name: Make the disk image
+        run: |
+          APP="build/app/MarkDSPApp_artefacts/Release/Standalone/Mark DSP.app"
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
+          DMG="Mark-DSP-$VERSION.dmg"
+          mkdir image
+          ditto "$APP" "image/Mark DSP.app"
+          ln -s /Applications image/Applications
+          # hdiutil sometimes reports "Resource busy" on hosted runners.
+          for attempt in 1 2 3; do
+            hdiutil create -volname "Mark DSP" -srcfolder image -fs HFS+ -format UDZO -ov "$DMG" && break
+            test $attempt -lt 3
+            sleep 5
+          done
+          # Open it the way a person would and check what is inside.
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint mounted
+          codesign --verify --deep "mounted/Mark DSP.app"
+          test "$(readlink mounted/Applications)" = /Applications
+          hdiutil detach mounted
+          ls -l "$DMG"
       - uses: actions/upload-artifact@v4
         with:
           name: Mark-DSP-mac
-          path: Mark-DSP-mac.zip
+          path: Mark-DSP-*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: snapshots

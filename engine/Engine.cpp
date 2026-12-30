@@ -2,7 +2,9 @@
 
 namespace mdsp
 {
-Rig::Rig (int rigId) : id (rigId), boost (rigId == Girder), drive (rigId == Girder)
+static Voicing voicingFor (int rig) { return rig == Girder ? Voicing::tight : rig == Fathom ? Voicing::bass : Voicing::open; }
+
+Rig::Rig (int rigId) : id (rigId), boost (voicingFor (rigId)), drive (voicingFor (rigId))
 {
     now = target = rigDefaults (id);
 }
@@ -12,9 +14,9 @@ void Rig::prepare (double rate)
     fs = rate;
     over.prepare (fs);
     const double hi = fs * over.getFactor();
-    comp.prepare (fs); filter.prepare (fs); boost.prepare (fs);
+    wah.prepare (fs, id == Fathom); comp.prepare (fs); filter.prepare (fs, id == Fathom); boost.prepare (fs);
     drive.prepare (hi); dist.prepare (hi); amp.prepare (hi);
-    trem.prepare (fs); chorus.prepare (fs); echo.prepare (fs); reverb.prepare (fs);
+    trem.prepare (fs); chorus.prepare (fs, id == Fathom); echo.prepare (fs); reverb.prepare (fs);
     cab.prepare (fs);
     glide = (float) (1 - std::exp (-kTick / (fs * 0.012)));
     snapTo (target);
@@ -23,7 +25,7 @@ void Rig::prepare (double rate)
 
 void Rig::reset()
 {
-    comp.reset(); filter.reset(); boost.reset(); drive.reset(); dist.reset(); amp.reset(); over.reset();
+    wah.reset(); comp.reset(); filter.reset(); boost.reset(); drive.reset(); dist.reset(); amp.reset(); over.reset();
     chorus.reset(); cab.reset(); echo.reset(); reverb.reset();
     for (auto& ch : eq) for (auto& b : ch) b.reset();
 }
@@ -66,6 +68,7 @@ void Rig::update (bool all)
     auto any = [this] (int a, int b) { for (int i = a; i <= b; ++i) if (moved[(size_t) i]) return true; return false; };
     auto v = [this] (int p) { return now[(size_t) p]; };
 
+    if (any (WahPosition, WahRelease))    wah.set (v (WahPosition), v (WahAuto), v (WahSense), v (WahAttack), v (WahRelease));
     if (any (CompSustain, CompLevel))     comp.set (v (CompSustain), v (CompAttack), v (CompLevel));
     if (any (FilterSense, FilterReso))    filter.set (v (FilterSense), v (FilterRange), v (FilterReso));
     if (any (BoostLevel, BoostShape))     boost.set (v (BoostLevel), v (BoostShape));
@@ -101,6 +104,8 @@ void Rig::process (const float* in, const float* gate, float* l, float* r, int n
         return live;
     };
     const float cM = now[CompOn], fM = now[FilterOn], bM = now[BoostOn], dM = now[DriveOn], tM = now[DistOn];
+    const float wM = now[WahOn];
+    const bool wOn = awake (7, WahOn, wah);
     const bool cOn = awake (0, CompOn, comp), fOn = info.hasFilter && awake (1, FilterOn, filter), bOn = awake (2, BoostOn, boost);
     const bool dOn = awake (3, DriveOn, drive), tOn = info.hasDist && awake (4, DistOn, dist);
     const bool mOn = on (ModOn), delayOn = awake (5, DelayOn, echo), verbOn = awake (6, ReverbOn, reverb);
@@ -109,6 +114,7 @@ void Rig::process (const float* in, const float* gate, float* l, float* r, int n
     for (int i = 0; i < n; ++i)
     {
         float x = in[i];
+        if (wOn) x = lerp (x, wah.process (x), wM);
         if (cOn) x = lerp (x, comp.process (x), cM);
         if (fOn) x = lerp (x, filter.process (x), fM);
         if (bOn) x = lerp (x, boost.process (x), bM);
@@ -136,7 +142,7 @@ void Rig::process (const float* in, const float* gate, float* l, float* r, int n
             a = lerp (a, ea, now[EqOn]);
             b = lerp (b, eb, now[EqOn]);
         }
-        if (mOn && id == Girder)
+        if (mOn && id != Ember)
         {
             float ca = a, cb = b;
             chorus.process (ca, cb);
@@ -160,7 +166,7 @@ void Rig::process (const float* in, const float* gate, float* l, float* r, int n
     }
 }
 
-Engine::Engine() : rigs { Rig (Ember), Rig (Girder) }, globals (globalDefaults()), recent (16384) {}
+Engine::Engine() : rigs { Rig (Ember), Rig (Girder), Rig (Fathom) }, globals (globalDefaults()), recent (16384) {}
 
 void Engine::prepare (double rate)
 {
@@ -171,7 +177,7 @@ void Engine::prepare (double rate)
     dcIn.set (fs, 18);
     duckStep = (float) (1 / (fs * 0.008));
     smooth = (float) (1 - std::exp (-1 / (fs * 0.01)));
-    active = globals[RigSelect] > 0.5f ? 1 : 0;
+    active = choiceIndex (globals[RigSelect], kNumRigs);
     inGain = dbToGain (globals[InputGain]);
     outGain = dbToGain (globals[OutputGain]);
     reset();
@@ -188,7 +194,7 @@ void Engine::snap (const std::array<RigValues, kNumRigs>& r, const GlobalValues&
 {
     globals = g;
     for (size_t i = 0; i < kNumRigs; ++i) rigs[i].snapTo (r[i]);
-    active = g[RigSelect] > 0.5f ? 1 : 0;
+    active = choiceIndex (g[RigSelect], kNumRigs);
     inGain = dbToGain (g[InputGain]);
     outGain = dbToGain (g[OutputGain]);
     doubler = g[DoublerOn] * g[DoublerWidth] * 0.01f;
@@ -205,7 +211,7 @@ void Engine::process (const float* in, float* outL, float* outR, int total)
     const float inTarget = dbToGain (globals[InputGain]), outTarget = dbToGain (globals[OutputGain]);
     const float dblTarget = globals[DoublerOn] * globals[DoublerWidth] * 0.01f;
     gate.set (globals[GateOn] > 0.5f, globals[GateThreshold]);
-    const int wanted = globals[RigSelect] > 0.5f ? 1 : 0;
+    const int wanted = choiceIndex (globals[RigSelect], kNumRigs);
     float peakIn = 0, peakOut = 0;
 
     for (int start = 0; start < total; start += kTick)
@@ -263,5 +269,6 @@ void Engine::process (const float* in, float* outL, float* outR, int total)
     if (peakIn > inPeak.load())   inPeak.store (peakIn);
     if (peakOut > outPeak.load()) outPeak.store (peakOut);
     gateState.store (gate.currentGain());
+    wahState.store (rigs[(size_t) active].wahTravel());
 }
 } // namespace mdsp

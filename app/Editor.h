@@ -18,6 +18,7 @@ public:
     explicit Editor (Processor&);
     ~Editor() override;
     void setHostPanel (HostPanel*);
+    void showPage (int page); // of the visual interface
     void resized() override;
     void paint (juce::Graphics&) override;
     static constexpr int baseWidth = 1240, baseHeight = 826;

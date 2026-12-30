@@ -63,13 +63,14 @@ struct Box
     uint32_t seed;
 };
 
-const Box boxes[2][2] = {
+const Box boxes[3][2] = {
     { { 112, 3.0, 1.5, 5200, 3.6, 420, -2.5, 2700, 4.0, 11 }, { 98, 3.5, 1.7, 4900, 3.8, 380, -3.5, 2300, 4.5, 23 } },
     { { 96, 6.5, 2.2, 4300, 4.6, 430, -3.0, 2600, 2.0, 37 }, { 112, 5.5, 2.0, 4600, 4.4, 520, -2.5, 2900, 2.0, 53 } },
+    { { 68, 3.5, 1.6, 4600, 3.2, 330, -2.5, 2100, 3.0, 71 }, { 52, 5.0, 1.8, 3000, 3.0, 260, -2.0, 1500, 2.5, 97 } },
 };
 
 /** dB response of one microphone in front of one cabinet. pos: 0 centre to 1 edge. dist: 0 touching to 1 far. */
-double micDb (const Box& b, bool ribbon, double pos, double dist, double f)
+double micDb (const Box& b, int mic, double pos, double dist, double f)
 {
     double db = -10 * std::log10 (1 + std::pow (b.resonance * 0.85 / f, 2 * b.lowOrder));
     db += bump (f, b.resonance, 0.35, b.resonanceDb);
@@ -87,10 +88,15 @@ double micDb (const Box& b, bool ribbon, double pos, double dist, double f)
         db += bump (f, centre * (1 + drift * pos), width, depth);
     }
 
-    const double proximity = (1 - dist) * (ribbon ? 7.0 : 4.5);
+    const double proximity = (1 - dist) * (mic == 1 ? 7.0 : mic == 2 ? 2.5 : 4.5);
     db += proximity * (1 - shelfUp (f, 210));
-    if (ribbon) db += -7.0 * shelfUp (f, 4200) + bump (f, 1500, 0.9, 1.5);
-    else        db += bump (f, 5200, 0.5, 4.5) - 3.0 * (1 - shelfUp (f, 130));
+    switch (mic)
+    {
+        case 0:  db += bump (f, 5200, 0.5, 4.5) - 3.0 * (1 - shelfUp (f, 130)); break;               // dynamic: presence, lean lows
+        case 1:  db += -7.0 * shelfUp (f, 4200) + bump (f, 1500, 0.9, 1.5); break;                    // ribbon: dark and thick
+        case 2:  db += 4.0 * shelfUp (f, 6500) + bump (f, 9000, 0.5, 2.0); break;                     // condenser: flat with air
+        default: db += bump (f, 70, 0.8, 4.0) + bump (f, 420, 0.8, -4.5) + bump (f, 3800, 0.6, 4.0); // big dynamic: lows and click
+    }
     db -= 2.5 * dist * shelfUp (f, 3000);
     return db;
 }
@@ -125,23 +131,24 @@ size_t maxTaps (double fs) { return (size_t) std::lround (2048 * fs / 48000.0); 
 
 std::unique_ptr<IrSet> designCab (int rig, const RigValues& v, double fs)
 {
-    const Box& box = boxes[rig & 1][v[CabModel] > 0.5f ? 1 : 0];
+    const Box& box = boxes[std::clamp (rig, 0, kNumRigs - 1)][v[CabModel] > 0.5f ? 1 : 0];
     size_t n = 8192;
     while ((double) n < fs * 0.08) n <<= 1;
-    const size_t taps = (size_t) std::lround (1024 * fs / 48000.0);
+    const size_t taps = (size_t) std::lround ((rig == Fathom ? 2048 : 1024) * fs / 48000.0);
     auto ir = std::make_unique<IrSet>();
     ir->l.assign (taps, 0);
     ir->r.assign (taps, 0);
-    const double side = 1.0 - v[CabWidth] * 0.01;
 
     for (int m = 0; m < 2; ++m)
     {
-        const double pos = v[(size_t) (m ? MicBPos : MicAPos)] * 0.1, dist = v[(size_t) (m ? MicBDist : MicADist)] * 0.1;
-        const float levelDb = v[(size_t) (m ? MicBLevel : MicALevel)];
-        if (levelDb <= -39.9f) continue;
+        auto mic = [&v, m] (int p) { return v[(size_t) (p + m * kMicStride)]; };
+        const double pos = mic (MicAPos) * 0.1, dist = mic (MicADist) * 0.1;
+        const int type = choiceIndex (mic (MicAType), 4);
+        const float levelDb = mic (MicALevel), pan = mic (MicAPan) * 0.01f, sign = mic (MicAPhase) > 0.5f ? -1.0f : 1.0f;
+        if (mic (MicAOn) < 0.5f || levelDb <= -39.9f) continue;
         std::vector<double> mag (n / 2 + 1);
         for (size_t i = 0; i < mag.size(); ++i)
-            mag[i] = std::pow (10.0, micDb (box, m == 1, pos, dist, std::max (10.0, (double) i * fs / (double) n)) / 20);
+            mag[i] = std::pow (10.0, micDb (box, type, pos, dist, std::max (10.0, (double) i * fs / (double) n)) / 20);
         const auto direct = minimumPhase (mag);
 
         // Moving back lets a duller floor bounce and a second reflection in.
@@ -154,8 +161,8 @@ std::unique_ptr<IrSet> designCab (int rig, const RigValues& v, double fs)
             const double bounce = (i >= d1 ? g1 * direct[i - d1] : 0) - (i >= d2 ? g2 * direct[i - d2] : 0);
             lp += a * (bounce - lp);
             const float h = (float) (level * (direct[i] + lp));
-            ir->l[i] += h * (float) (m == 0 ? 1.0 : side);
-            ir->r[i] += h * (float) (m == 1 ? 1.0 : side);
+            ir->l[i] += h * sign * std::min (1.0f, 1.0f - pan);
+            ir->r[i] += h * sign * std::min (1.0f, 1.0f + pan);
         }
     }
     fadeTail (ir->l);

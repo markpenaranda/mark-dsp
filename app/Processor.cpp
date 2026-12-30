@@ -13,6 +13,7 @@ static juce::String format (Kind kind, float v)
         case Kind::hertz:    return v >= 1000 ? juce::String (v / 1000, 1) + " kHz" : juce::String (v, v < 20 ? 1 : 0) + " Hz";
         case Kind::seconds:  return juce::String (v, 1) + " s";
         case Kind::percent:  return juce::String (juce::roundToInt (v)) + "%";
+        case Kind::pan:      { const int n = juce::roundToInt (v); return n == 0 ? juce::String ("Centre") : juce::String (std::abs (n)) + (n < 0 ? " L" : " R"); }
         case Kind::toggle:
         case Kind::choice:   break;
     }
@@ -22,6 +23,7 @@ static juce::String format (Kind kind, float v)
 static float parse (Kind kind, const juce::String& text)
 {
     const float v = text.getFloatValue();
+    if (kind == Kind::pan) return text.containsIgnoreCase ("l") ? -std::abs (v) : v;
     return kind == Kind::hertz && text.containsIgnoreCase ("k") ? v * 1000 : v;
 }
 
@@ -56,6 +58,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             juce::StringArray choices;
             if (p == AmpModel)   for (auto* n : rigInfo (r).amps) choices.add (n);
             if (p == CabModel)   for (auto* n : rigInfo (r).cabs) choices.add (n);
+            if (p == MicAType || p == MicBType) for (auto* n : micTypes()) choices.add (n);
             if (p == ReverbType) for (auto* n : reverbTypes()) choices.add (n);
             const auto& s = rigParam (p);
             const auto name = juce::String (rigInfo (r).name) + " " + juce::String (s.id).replaceCharacter ('_', ' ');
@@ -83,7 +86,7 @@ Processor::~Processor() { stopTimer(); }
 juce::String Processor::rigParamId (int rig, int param) { return juce::String (rigInfo (rig).key) + "." + rigParam (param).id; }
 juce::RangedAudioParameter& Processor::rigParameter (int rig, int param) const { return *state.getParameter (rigParamId (rig, param)); }
 juce::RangedAudioParameter& Processor::globalParameter (int param) const       { return *state.getParameter (globalParam (param).id); }
-int Processor::currentRig() const { return globalRaw[RigSelect]->load() > 0.5f ? Girder : Ember; }
+int Processor::currentRig() const { return choiceIndex (globalRaw[RigSelect]->load(), kNumRigs); }
 
 RigValues Processor::readRig (int rig) const
 {
@@ -109,7 +112,9 @@ void Processor::prepareToPlay (double sampleRate, int maxBlock)
 {
     const juce::ScopedLock sl (cabLock);
     engine.prepare (sampleRate);
-    engine.snap ({ readRig (0), readRig (1) }, readGlobals());
+    std::array<RigValues, kNumRigs> all;
+    for (int r = 0; r < kNumRigs; ++r) all[(size_t) r] = readRig (r);
+    engine.snap (all, readGlobals());
     mono.setSize (1, juce::jmax (maxBlock, 32));
     muteGain = 0;
     prepared = true;
@@ -172,7 +177,7 @@ void Processor::refreshCabs (bool force)
         const auto k = (size_t) r;
         const auto v = readRig (r);
         bool changed = force;
-        for (size_t p = CabModel; p <= CabWidth; ++p) changed = changed || ! juce::exactlyEqual (v[p], cabBuiltFor[k][p]);
+        for (size_t p = CabModel; p <= MicBPhase; ++p) changed = changed || ! juce::exactlyEqual (v[p], cabBuiltFor[k][p]);
         if (! changed) continue;
         cabBuiltFor[k] = v;
         const auto& ir = irs[k];
@@ -221,6 +226,20 @@ void Processor::setStateInformation (const void* data, int size)
 {
     const auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return;
+    // Version 0.1 had one Width control where there are now two pans.
+    for (int r = 0; r < kNumRigs; ++r)
+    {
+        const auto prefix = juce::String (rigInfo (r).key) + ".";
+        if (auto* old = xml->getChildByAttribute ("id", prefix + "cab_width"))
+        {
+            const double width = old->getDoubleAttribute ("value");
+            old->setAttribute ("id", prefix + rigParam (MicAPan).id);
+            old->setAttribute ("value", -width);
+            auto* other = xml->createNewChildElement (old->getTagName());
+            other->setAttribute ("id", prefix + rigParam (MicBPan).id);
+            other->setAttribute ("value", width);
+        }
+    }
     state.replaceState (juce::ValueTree::fromXml (*xml));
     for (int r = 0; r < kNumRigs; ++r)
     {
