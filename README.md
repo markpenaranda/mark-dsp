@@ -26,7 +26,7 @@ cmake --build build --parallel
 open "build/app/MarkDSPApp_artefacts/Release/Standalone/Mark DSP.app"
 ```
 
-The first configure downloads the JUCE framework. Every push is also built on a GitHub Mac runner, and the app is attached to the run as `Mark-DSP-mac`. That copy is not notarised, so macOS blocks it on first open: allow it under System Settings > Privacy & Security > Open Anyway.
+The first configure downloads the JUCE framework. Every push is also built on a GitHub Mac runner, and a disk image is attached to the run as `Mark-DSP-mac`: unzip the download, open the DMG and drag the app to Applications. That copy is not notarised, so macOS blocks it on first open: allow it under System Settings > Privacy & Security > Open Anyway.
 
 ## First run
 
