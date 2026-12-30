@@ -10,6 +10,13 @@ struct Theme
 };
 const Theme& themeFor (int rig);
 
+/** How the interface adapts to the device. Set before an editor is created; the desktop app leaves both off. */
+struct Layout
+{
+    static inline bool touch = false;   // finger-sized menus, values shown above the finger
+    static inline bool compact = false; // phone: one page at a time, bigger controls
+};
+
 enum class Face { body, bodyBold, narrow, narrowBold };
 juce::Font uiFont (Face, float height);
 
@@ -24,6 +31,7 @@ public:
     juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
     juce::Font getPopupMenuFont() override                                { return uiFont (Face::body, 16); }
     juce::Font getTextButtonFont (juce::TextButton&, int) override        { return uiFont (Face::narrowBold, 15); }
+    void getIdealPopupMenuItemSize (const juce::String&, bool separator, int standardHeight, int& w, int& h) override;
     void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
     void drawLinearSlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
@@ -39,6 +47,7 @@ public:
     Control (juce::RangedAudioParameter&, const juce::String& label, juce::Slider::SliderStyle = juce::Slider::RotaryHorizontalVerticalDrag);
     void resized() override;
     void paint (juce::Graphics&) override;
+    void parentHierarchyChanged() override;
     /** Switches to the realistic knob of the visual interface, with labels in this colour. */
     void makeHardware (juce::Colour ink);
 private:
@@ -111,6 +120,9 @@ private:
     int current = 0;
     juce::ParameterAttachment link;
 };
+
+/** Menu options for this app: menus stay inside the window on touch screens. */
+juce::PopupMenu::Options menuFor (juce::Component& target);
 
 /** Loads or removes the user's own cabinet impulse response. */
 class IrPicker final : public juce::Component

@@ -346,12 +346,20 @@ class Editor::Canvas final : public Component
 public:
     Canvas (Processor& p, Look& l) : proc (p), look (l), tuner (p),
         rigs (p.globalParameter (RigSelect), { rigInfo (Ember).name, rigInfo (Girder).name, rigInfo (Fathom).name }),
+        rigMenu (p.globalParameter (RigSelect), { rigInfo (Ember).name, rigInfo (Girder).name, rigInfo (Fathom).name }),
         input (p.globalParameter (InputGain), "Input"), output (p.globalParameter (OutputGain), "Output"),
         gate (p.globalParameter (GateOn), "Gate", true), gateLevel (p.globalParameter (GateThreshold), "Opens at", Slider::LinearHorizontal),
         doubler (p.globalParameter (DoublerOn), "Doubler", true), doublerWidth (p.globalParameter (DoublerWidth), "Width", Slider::LinearHorizontal)
     {
         for (Component* c : std::initializer_list<Component*> { &tuner, &rigs, &input, &output, &gate, &gateLevel, &doubler, &doublerWidth, &inMeter, &outMeter, &prev, &next, &presetName, &save, &audio, &viewVisual, &viewTechnical })
             addAndMakeVisible (c);
+        addChildComponent (rigMenu);
+        if (Layout::compact)
+        {
+            for (Component* c : std::initializer_list<Component*> { &rigs, &input, &output, &gate, &gateLevel, &doubler, &doublerWidth, &viewVisual, &viewTechnical }) c->setVisible (false);
+            rigMenu.setVisible (true);
+            audio.setButtonText ("Audio");
+        }
         addChildComponent (notice);
         doubler.setTooltip ("Delays the right side slightly so one guitar sounds like two takes. Best on headphones or stereo speakers.");
         prev.setTitle ("Previous preset"); next.setTitle ("Next preset"); presetName.setTitle ("Presets");
@@ -400,6 +408,7 @@ public:
     {
         const auto& t = Look::of (*this);
         g.fillAll (t.ground);
+        if (Layout::compact) return;
         g.setColour (t.ink);
         g.setFont (uiFont (Face::narrowBold, 30));
         g.drawText ("Mark DSP", 20, 12, 120, 44, Justification::centredLeft, false);
@@ -420,6 +429,26 @@ public:
 
     void resized() override
     {
+        if (Layout::compact)
+        {
+            auto bar = getLocalBounds().removeFromTop (48).reduced (8, 4);
+            const auto left = [&bar] (Component& c, int w) { c.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (5); };
+            const auto right = [&bar] (Component& c, int w) { c.setBounds (bar.removeFromRight (w)); bar.removeFromRight (5); };
+            left (rigMenu, 84);
+            left (prev, 40);
+            right (audio, 64);
+            auto meters = bar.removeFromRight (74).reduced (0, 8);
+            bar.removeFromRight (5);
+            inMeter.setBounds (meters.removeFromTop (meters.getHeight() / 2).withTrimmedBottom (2));
+            outMeter.setBounds (meters.withTrimmedTop (2));
+            right (tuner, 150);
+            right (save, 54);
+            right (next, 40);
+            presetName.setBounds (bar);
+            if (board) board->setBounds (getLocalBounds().withTrimmedTop (48));
+            notice.setBounds (getLocalBounds().withTrimmedTop (52).removeFromTop (44).reduced (12, 0));
+            return;
+        }
         rigs.setBounds (144, 14, 246, 40);
         prev.setBounds (408, 14, 34, 40);
         presetName.setBounds (446, 14, 236, 40);
@@ -446,7 +475,7 @@ public:
     }
 
 private:
-    int wantedView() const { return (int) proc.state.state.getProperty ("view", 0) == 1 ? 1 : 0; }
+    int wantedView() const { return ! Layout::compact && (int) proc.state.state.getProperty ("view", 0) == 1 ? 1 : 0; }
     static Rectangle<int> footer() { return { 0, baseHeight - 76, baseWidth, 76 }; }
 
     void rebuild()
@@ -520,13 +549,16 @@ private:
         for (int k = 0; k < kNumRigs; ++k)
         {
             const int r = (shownRig + k) % kNumRigs; // the current rig comes first
+            if (Layout::compact && k > 0) break;      // a phone has room for one rig's list
             menu.addSectionHeader (rigInfo (r).name);
             addAll (factoryPresets(), r);
             addAll (mine, r);
         }
+       #if ! JUCE_ANDROID
         menu.addSeparator();
         menu.addItem (9000, "Show my presets in Finder");
-        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (presetName).withMinimumWidth (300), [safe = SafePointer<Canvas> (this), list] (int id)
+       #endif
+        menu.showMenuAsync (menuFor (presetName).withMinimumWidth (300).withMaximumNumColumns (4), [safe = SafePointer<Canvas> (this), list] (int id)
         {
             if (safe == nullptr || id == 0) return;
             if (id == 9000) { presetFolder().createDirectory(); presetFolder().revealToUser(); return; }
@@ -547,6 +579,7 @@ private:
             safe->dialog->setVisible (false);
             if (result == 1) safe->store (name, false);
         }), false);
+        if (Layout::touch) dialog->setTopLeftPosition (dialog->getX(), 8); // leaves room for the on-screen keyboard
         dialog->getTextEditor ("name")->grabKeyboardFocus();
     }
 
@@ -574,6 +607,7 @@ private:
     HostPanel* host = nullptr;
     TunerStrip tuner;
     Picker rigs;
+    Chooser rigMenu;
     Control input, output;
     Lamp gate; Control gateLevel;
     Lamp doubler; Control doublerWidth;
@@ -613,11 +647,16 @@ Editor::~Editor()
 
 void Editor::setHostPanel (HostPanel* h) { canvas->setHost (h); }
 void Editor::showPage (int p)            { canvas->showPage (p); }
+void Editor::setSafeArea (BorderSize<int> b) { safe = b; resized(); }
 void Editor::paint (Graphics& g)         { g.fillAll (look.theme().ground); }
 void Editor::timerCallback()             { canvas->tick(); }
 
 void Editor::resized()
 {
-    canvas->setBounds (0, 0, baseWidth, baseHeight);
-    canvas->setTransform (AffineTransform::scale ((float) getWidth() / baseWidth));
+    const auto r = safe.subtractedFrom (getLocalBounds()).toFloat();
+    if (r.isEmpty()) return;
+    const float k = Layout::compact ? r.getHeight() / phoneHeight : jmin (r.getWidth() / baseWidth, r.getHeight() / baseHeight);
+    const float w = Layout::compact ? r.getWidth() / k : (float) baseWidth;
+    canvas->setBounds (0, 0, roundToInt (w), Layout::compact ? phoneHeight : baseHeight);
+    canvas->setTransform (AffineTransform::scale (k).translated (r.getCentreX() - w * k * 0.5f, r.getCentreY() - (Layout::compact ? (float) phoneHeight : (float) baseHeight) * k * 0.5f));
 }

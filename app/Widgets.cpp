@@ -38,6 +38,12 @@ Typeface::Ptr Look::getTypefaceForFont (const Font& f)
     return LookAndFeel_V4::getTypefaceForFont (f);
 }
 
+void Look::getIdealPopupMenuItemSize (const String& text, bool separator, int standardHeight, int& w, int& h)
+{
+    LookAndFeel_V4::getIdealPopupMenuItemSize (text, separator, standardHeight, w, h);
+    if (Layout::touch && ! separator) h = jmax (h, 40);
+}
+
 void Look::setTheme (const Theme& t)
 {
     current = &t;
@@ -172,6 +178,12 @@ void Control::resized()
     if (pot.getSliderStyle() == Slider::LinearHorizontal) { pot.setBounds (r.withTrimmedLeft (70)); return; }
     r.removeFromBottom (18);
     pot.setBounds (r);
+}
+
+void Control::parentHierarchyChanged()
+{
+    // A finger covers the label, so the value also appears in a bubble above it.
+    if (Layout::touch) if (auto* editor = findParentComponentOfClass<AudioProcessorEditor>()) pot.setPopupDisplayEnabled (true, false, editor);
 }
 
 void Control::paint (Graphics& g)
@@ -336,6 +348,12 @@ void MicPad::mouseUp (const MouseEvent&)
     repaint();
 }
 
+PopupMenu::Options menuFor (Component& target)
+{
+    auto o = PopupMenu::Options().withTargetComponent (target);
+    return Layout::touch ? o.withParentComponent (target.getTopLevelComponent()) : o;
+}
+
 //==============================================================================
 Chooser::Chooser (RangedAudioParameter& param, StringArray n)
     : names (std::move (n)), link (param, [this] (float v) { current = jlimit (0, names.size() - 1, roundToInt (v)); setButtonText (names[current]); })
@@ -345,9 +363,34 @@ Chooser::Chooser (RangedAudioParameter& param, StringArray n)
     {
         PopupMenu menu;
         for (int i = 0; i < names.size(); ++i) menu.addItem (i + 1, names[i], true, i == current);
-        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<Chooser> (this)] (int id) { if (safe != nullptr && id > 0) safe->link.setValueAsCompleteGesture ((float) (id - 1)); });
+        menu.showMenuAsync (menuFor (*this), [safe = SafePointer<Chooser> (this)] (int id) { if (safe != nullptr && id > 0) safe->link.setValueAsCompleteGesture ((float) (id - 1)); });
     };
     link.sendInitialUpdate();
+}
+
+/** On Android the picker hands over a document, not a path, so it is copied into the app's own folder. */
+static File pickedFile (const FileChooser& fc)
+{
+   #if JUCE_ANDROID
+    const auto url = fc.getURLResult();
+    if (url.isEmpty()) return {};
+    const auto document = AndroidDocument::fromDocument (url);
+    const auto in = document.createInputStream();
+    if (in == nullptr) return {};
+    const auto folder = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Mark DSP").getChildFile ("Impulse responses");
+    auto name = File::createLegalFileName (document.getInfo().getName());
+    if (name.isEmpty()) name = "Impulse response.wav";
+    const auto file = folder.getChildFile (name);
+    TemporaryFile fresh (file);
+    if (folder.createDirectory().failed()) return {};
+    {
+        FileOutputStream out (fresh.getFile());
+        if (! out.openedOk() || out.writeFromInputStream (*in, 64 << 20) <= 0) return {};
+    }
+    return fresh.overwriteTargetFileWithTemporary() ? file : File();
+   #else
+    return fc.getResult();
+   #endif
 }
 
 IrPicker::IrPicker (Processor& p, int r, std::function<void (String)> report) : proc (p), rig (r), say (std::move (report))
@@ -361,8 +404,9 @@ IrPicker::IrPicker (Processor& p, int r, std::function<void (String)> report) : 
         chooser = std::make_unique<FileChooser> ("Choose a speaker impulse response", proc.irFile (rig), "*.wav;*.aif;*.aiff");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
         {
-            if (fc.getResult() == File()) return;
-            if (const auto error = proc.loadIr (rig, fc.getResult()); error.isNotEmpty()) say (error);
+            const auto file = pickedFile (fc);
+            if (file == File()) return;
+            if (const auto error = proc.loadIr (rig, file); error.isNotEmpty()) say (error);
             refresh();
         });
     };
