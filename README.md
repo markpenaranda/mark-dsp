@@ -1,6 +1,6 @@
 # Mark DSP
 
-A guitar amp and effects app for Apple Silicon Macs. Plug a guitar or bass into an audio interface, pick a rig, play.
+A guitar amp and effects app for Apple Silicon Macs, with a version for Android phones and tablets. Plug a guitar or bass into an audio interface, pick a rig, play.
 
 It is an original instrument: the amp and effect models, cabinet responses, presets, names and interface were all made for this project, with no captures or assets from other products.
 
@@ -37,10 +37,23 @@ The first configure downloads the JUCE framework. Every push is also built on a 
 
 If the selected input looks like a built-in microphone, the app keeps it off until you say otherwise, to avoid feedback.
 
+## Android
+
+Needs Android 8 or newer, a USB audio interface (with a USB-C or OTG adapter if necessary) and wired headphones or speakers, ideally plugged into the interface. Bluetooth audio is far too delayed to play through.
+
+Every push builds an APK, attached to the run as `Mark-DSP-android`. Unzip it on the phone, open the APK and let Android install from that source. Allow microphone access: Android uses that permission for interfaces too. The app switches to a USB interface when you plug one in, and keeps the input off while the only input is a microphone.
+
+**Audio** in the top bar has the input, output and buffer choices, the delay Android reports and a dropout count. Delay depends heavily on the phone. Phones get one page of gear at a time; tablets get the same two interfaces as the Mac. Audio stops when you leave the app.
+
+To build it yourself, clone JUCE 9.0.7 to `android/JUCE`, build its Projucer, run `Projucer --resave android/MarkDSP.jucer`, then `./gradlew assembleRelease_Release` in `android/Builds/Android`. JUCE's CMake support does not cover Android, so new source files also need adding to `android/MarkDSP.jucer`.
+
+APKs are signed with `android/test.keystore`, which is public so that each test build can update the last. It must not be used for a release: anyone could sign with it.
+
 ## Layout
 
 - `engine/` is the audio processing in plain C++20, with no framework dependency.
 - `app/` is the JUCE processor, both interfaces, presets and standalone app. All hardware artwork is drawn in code in `Gear.cpp`.
+- `android/` is the Android project definition, icon and emulator check. The app itself is `app/AndroidApp.cpp`.
 - `tests/` measures the engine: `ctest --test-dir build`.
 
 `-DMARKDSP_PLUGINS=ON` also builds AU and VST3 versions from the same processor. They compile, but have not been tried in a DAW.

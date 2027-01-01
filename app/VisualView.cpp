@@ -149,7 +149,12 @@ public:
     }
 private:
     void add (const char* name, const char* role, int on, std::vector<int> params, const char* second = nullptr) { pedals.push_back (make<Pedal> (proc, rig, name, role, on, std::move (params), second)); }
-    Rectangle<int> bodyAt (int k) const { return { 72 + k * 290, 76, 226, 430 }; }
+    Rectangle<int> bodyAt (int k) const
+    {
+        if (! Layout::compact) return { 72 + k * 290, 76, 226, 430 };
+        const int step = getWidth() / jmax (1, (int) pedals.size());
+        return { k * step + (step - 226) / 2, 12, 226, 430 };
+    }
     std::vector<Pedal*> pedals;
     Artwork cables;
 };
@@ -283,7 +288,7 @@ public:
     }
     void paint (Graphics& g) override { art.draw (g, getLocalBounds(), 0, [this] (Graphics& ig) { gear::drawPlate (ig, rig, getLocalBounds().reduced (margin).toFloat()); }); }
     void tick() override { if (scope != nullptr) scope->tick(); if (also) also(); }
-    Rectangle<int> inside() const { return getLocalBounds().reduced (margin).reduced (36, 28); }
+    Rectangle<int> inside() const { return getLocalBounds().reduced (margin).reduced (Layout::compact ? 28 : 36, Layout::compact ? 16 : 28); }
     using Sheet::knob;
     using Sheet::make;
     using Sheet::param;
@@ -308,7 +313,8 @@ public:
         autoLamp = unit->make<Lamp> (param (WahAuto), "Auto: your picking moves it", true);
         unit->layout = [this, k] (Rectangle<int> b)
         {
-            unit->scope->setBounds (b.removeFromTop (92));
+            unit->scope->setVisible (! Layout::compact); // no room on a phone, and the rocker shows the same thing
+            if (! Layout::compact) unit->scope->setBounds (b.removeFromTop (92));
             b.removeFromTop (8);
             autoLamp->setBounds (b.removeFromTop (32));
             spread (b.removeFromTop (b.getHeight() / 2), { k[0], k[1] });
@@ -316,7 +322,18 @@ public:
         };
         unit->also = [this, k] { const float a = value (WahAuto) > 0.5f ? 1.0f : 0.4f; for (size_t i = 1; i < 4; ++i) k[i]->setAlpha (a); };
     }
-    void resized() override { rocker->setBounds (30, 70, 780, 460); unit->setBounds (Rectangle<int> (836, 50, 344, 470).expanded (Unit::margin)); }
+    void resized() override
+    {
+        if (Layout::compact)
+        {
+            auto r = getLocalBounds().reduced (24, 10);
+            unit->setBounds (r.removeFromRight (380).expanded (Unit::margin));
+            rocker->setBounds (r.withTrimmedRight (24));
+            return;
+        }
+        rocker->setBounds (30, 70, 780, 460);
+        unit->setBounds (Rectangle<int> (836, 50, 344, 470).expanded (Unit::margin));
+    }
     void tick() override { rocker->tick(); unit->tick(); }
 private:
     Rocker* rocker;
@@ -338,7 +355,8 @@ public:
     }
     void resized() override
     {
-        models->setBounds (190, 18, 860, 44);
+        if (Layout::compact) models->setBounds (getLocalBounds().removeFromTop (64).reduced (40, 7));
+        else                 models->setBounds (190, 18, 860, 44);
         spread (gear::ampPanel (amp()).reduced (14, 12), knobs);
     }
     void paint (Graphics& g) override
@@ -346,7 +364,7 @@ public:
         art.draw (g, getLocalBounds(), model, [this] (Graphics& ig) { gear::drawAmp (ig, rig, model, amp().toFloat(), rigInfo (rig).amps[(size_t) model]); });
     }
 private:
-    static Rectangle<int> amp() { return { 110, 84, 1020, 436 }; }
+    Rectangle<int> amp() const { return Layout::compact ? getLocalBounds().reduced (30, 0).withTrimmedTop (70).withTrimmedBottom (18) : Rectangle<int> (110, 84, 1020, 436); }
     int model = 0;
     ParameterAttachment link;
     Picker* models;
@@ -453,9 +471,21 @@ public:
     }
     void resized() override
     {
-        speakers->setBounds (Rectangle<int> (54, 24, 560, 462).expanded (30));
-        for (int m = 0; m < 2; ++m) mics[m]->setBounds (Rectangle<int> (656, 24 + m * 239, 530, 223).expanded (Unit::margin));
-        note->setBounds (690, 170, 460, 100);
+        if (Layout::compact)
+        {
+            auto r = getLocalBounds().reduced (24, 10).withTrimmedBottom (60);
+            auto right = r.removeFromRight (jmin (600, r.getWidth() * 55 / 100));
+            speakers->setBounds (r.withTrimmedRight (20).expanded (30));
+            note->setBounds (right.withSizeKeepingCentre (right.getWidth(), 100));
+            mics[0]->setBounds (right.removeFromTop (right.getHeight() / 2).withTrimmedBottom (5).expanded (Unit::margin));
+            mics[1]->setBounds (right.withTrimmedTop (5).expanded (Unit::margin));
+        }
+        else
+        {
+            speakers->setBounds (Rectangle<int> (54, 24, 560, 462).expanded (30));
+            for (int m = 0; m < 2; ++m) mics[m]->setBounds (Rectangle<int> (656, 24 + m * 239, 530, 223).expanded (Unit::margin));
+            note->setBounds (690, 170, 460, 100);
+        }
         auto b = bar().reduced (12, 7);
         lamp->setBounds (b.removeFromLeft (120));
         ir->setBounds (b.removeFromRight (236));
@@ -470,7 +500,7 @@ public:
     }
     void tick() override { speakers->tick(); ir->refresh(); }
 private:
-    static Rectangle<int> bar() { return { 54, 510, 1132, 48 }; }
+    Rectangle<int> bar() const { return Layout::compact ? getLocalBounds().reduced (24, 6).removeFromBottom (52) : Rectangle<int> (54, 510, 1132, 48); }
     void showIr() { for (auto* m : mics) m->setVisible (! ir->loaded()); note->setVisible (ir->loaded()); boxes->setEnabled (! ir->loaded()); boxes->setAlpha (ir->loaded() ? 0.4f : 1.0f); speakers->repaint(); repaint(); }
     Speakers* speakers;
     Unit* mics[2] {};
@@ -498,14 +528,14 @@ public:
         std::vector<Control*> cuts { unit->knob (EqLowCut, theme().ink), unit->knob (EqHighCut, theme().ink) };
         unit->layout = [this, bands, cuts] (Rectangle<int> b)
         {
-            unit->scope->setBounds (b.removeFromTop (128));
-            b.removeFromTop (14);
+            unit->scope->setBounds (b.removeFromTop (Layout::compact ? 84 : 128));
+            b.removeFromTop (Layout::compact ? 6 : 14);
             auto side = b.removeFromRight (250).withSizeKeepingCentre (250, 126);
             spread (side, cuts);
             spread (b, bands);
         };
     }
-    void resized() override { unit->setBounds (Rectangle<int> (110, 44, 1020, 480).expanded (Unit::margin)); }
+    void resized() override { unit->setBounds ((Layout::compact ? getLocalBounds().reduced (40, 10) : Rectangle<int> (110, 44, 1020, 480)).expanded (Unit::margin)); }
     void tick() override { unit->tick(); }
 private:
     Unit* unit;
@@ -526,7 +556,7 @@ public:
             auto* s = selector ? selector (*u) : nullptr;
             u->layout = [u, k, s] (Rectangle<int> b)
             {
-                u->scope->setBounds (b.removeFromTop (96));
+                u->scope->setBounds (b.removeFromTop (Layout::compact ? 78 : 96));
                 b.removeFromTop (8);
                 auto row = b.removeFromTop (32);
                 if (s != nullptr) s->setBounds (row.reduced (0, 2));
@@ -540,10 +570,50 @@ public:
         build ("Delay", DelayOn, Scope::Kind::delay, { DelayTime, DelayFeedback, DelayTone, DelayMix }, [this] (Unit& u) { return u.make<Lamp> (param (DelayPingPong), "Ping-pong", true); });
         build ("Reverb", ReverbOn, Scope::Kind::reverb, { ReverbDecay, ReverbPre, ReverbTone, ReverbMix }, [this] (Unit& u) { return u.make<Picker> (param (ReverbType), names (reverbTypes())); });
     }
-    void resized() override { for (int i = 0; i < 3; ++i) units[(size_t) i]->setBounds (Rectangle<int> (62 + i * 382, 44, 352, 480).expanded (Unit::margin)); }
+    void resized() override
+    {
+        const int step = (getWidth() - 40) / 3;
+        for (int i = 0; i < 3; ++i)
+            units[(size_t) i]->setBounds ((Layout::compact ? Rectangle<int> (20 + i * step, 10, step, getHeight() - 24).reduced (8, 0) : Rectangle<int> (62 + i * 382, 44, 352, 480)).expanded (Unit::margin));
+    }
     void tick() override { for (auto* u : units) u->tick(); }
 private:
     std::vector<Unit*> units;
+};
+
+/** Phones only: the controls the desktop keeps in its footer. */
+class LevelsPage final : public Sheet
+{
+public:
+    LevelsPage (Processor& p, int r) : Sheet (p, r)
+    {
+        const auto ink = theme().ink;
+        auto global = [&] (int q, const char* label) { auto* c = make<Control> (p.globalParameter (q), label); c->makeHardware (ink); return c; };
+        input = global (InputGain, "Input");
+        threshold = global (GateThreshold, "Opens at");
+        width = global (DoublerWidth, "Width");
+        output = global (OutputGain, "Output");
+        gate = make<Lamp> (p.globalParameter (GateOn), "Noise gate", true);
+        doubler = make<Lamp> (p.globalParameter (DoublerOn), "Doubler", true);
+    }
+    void resized() override
+    {
+        auto r = plate().reduced (40, 26);
+        const int w = r.getWidth() / 4;
+        for (auto [c, lamp] : { std::pair<Control*, Lamp*> { input, nullptr }, { threshold, gate }, { width, doubler }, { output, nullptr } })
+        {
+            auto col = r.removeFromLeft (w);
+            auto head = col.removeFromTop (44);
+            if (lamp != nullptr) lamp->setBounds (head.withSizeKeepingCentre (130, 44));
+            c->setBounds (col.withSizeKeepingCentre (jmin (w, 180), jmin (col.getHeight(), 190)));
+        }
+    }
+    void paint (Graphics& g) override { art.draw (g, getLocalBounds(), 0, [this] (Graphics& ig) { gear::drawPlate (ig, rig, plate().toFloat()); }); }
+private:
+    Rectangle<int> plate() const { return getLocalBounds().reduced (60, 40); }
+    Control *input, *threshold, *width, *output;
+    Lamp *gate, *doubler;
+    Artwork art;
 };
 
 //==============================================================================
@@ -559,11 +629,32 @@ public:
             s->onClick = [this, i] { show (i); };
             addAndMakeVisible (s);
         }
-        show (jlimit (0, gear::numPages - 1, page));
+        if (Layout::compact)
+        {
+            auto* s = stops.add (new Stop ("Levels", {}));
+            s->plain = true;
+            s->onClick = [this] { show (gear::numPages); };
+            addAndMakeVisible (s);
+        }
+        show (jlimit (0, stops.size() - 1, page));
     }
 
     void resized() override
     {
+        if (Layout::compact)
+        {
+            // Each page is laid out a little larger than the screen and scaled to fit.
+            constexpr float scales[] = { 0.74f, 0.66f, 0.70f, 0.70f, 0.74f, 0.68f, 0.80f };
+            const float k = scales[(size_t) jlimit (0, 6, page)];
+            if (sheet)
+            {
+                sheet->setTransform (AffineTransform::scale (k));
+                sheet->setBounds (0, 0, roundToInt ((float) stage().getWidth() / k), roundToInt ((float) stage().getHeight() / k));
+            }
+            auto r = getLocalBounds().withTop (stage().getBottom()).reduced (8, 0);
+            for (int i = 0; i < stops.size(); ++i) stops[i]->setBounds (r.removeFromLeft (r.getWidth() / (stops.size() - i)));
+            return;
+        }
         if (sheet) sheet->setBounds (stage());
         const int w = 146, x = (getWidth() - w * stops.size()) / 2;
         for (int i = 0; i < stops.size(); ++i) stops[i]->setBounds (x + i * w, stage().getBottom() + 8, w, 76);
@@ -576,6 +667,7 @@ public:
         const auto rail = getLocalBounds().withTop (stage().getBottom());
         g.setColour (t.ground); g.fillRect (rail);
         g.setColour (t.edge); g.fillRect (rail.withHeight (2));
+        if (Layout::compact) return;
         // The signal path runs behind the stops, from the instrument to the output.
         const float y = (float) rail.getY() + 32;
         g.setColour (t.edge); g.fillRect (110.0f, y - 1.5f, (float) getWidth() - 220, 3.0f);
@@ -591,7 +683,7 @@ public:
         auto on = [&v] (int p) { return v[(size_t) p] > 0.5f; };
         const auto& info = rigInfo (rig);
         const bool live[] = { on (WahOn), on (CompOn) || (info.hasFilter && on (FilterOn)) || on (BoostOn) || on (DriveOn) || (info.hasDist && on (DistOn)), true, on (CabOn), on (EqOn), on (ModOn) || on (DelayOn) || on (ReverbOn) };
-        for (int i = 0; i < stops.size(); ++i) stops[i]->setLive (live[i]);
+        for (int i = 0; i < gear::numPages; ++i) stops[i]->setLive (live[i]);
     }
 
 private:
@@ -605,6 +697,18 @@ private:
             auto r = getLocalBounds().toFloat();
             const auto box = r.removeFromTop (48).withSizeKeepingCentre (66, 44);
             const bool here = getToggleState();
+            if (Layout::compact)
+            {
+                r = getLocalBounds().toFloat().reduced (3, 5);
+                const float corner = t.knobSides > 0 ? 3.0f : 10.0f;
+                g.setColour (here ? t.ink : t.panel); g.fillRoundedRectangle (r, corner);
+                g.setColour (t.edge); g.drawRoundedRectangle (r, corner, 1.2f);
+                if (! plain) { g.setColour (live ? t.accent : t.edge); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ r.getX() + 14, r.getCentreY() })); }
+                g.setColour (here ? t.panel : t.ink);
+                g.setFont (uiFont (here ? Face::narrowBold : Face::narrow, 18));
+                g.drawText (getButtonText(), plain ? r : r.withTrimmedLeft (18), Justification::centred, false);
+                return;
+            }
             const float c = t.knobSides > 0 ? 3.0f : 13.0f;
             g.setColour (here ? t.ink : over ? t.well.interpolatedWith (t.ink, 0.14f) : t.panel); g.fillRoundedRectangle (box, c);
             g.setColour (hasKeyboardFocus (false) ? t.accent : t.edge); g.drawRoundedRectangle (box, c, hasKeyboardFocus (false) ? 2.4f : 1.4f);
@@ -616,16 +720,17 @@ private:
             g.setColour (t.ink); g.drawText (getButtonText(), r.translated (6, -3), Justification::centred, false);
         }
         const Page page;
-        bool live = false;
+        bool live = false, plain = false;
     };
 
-    Rectangle<int> stage() const { return getLocalBounds().withTrimmedBottom (92); }
+    Rectangle<int> stage() const { return getLocalBounds().withTrimmedBottom (Layout::compact ? 50 : 92); }
 
     void show (int i)
     {
         page = i;
         for (int k = 0; k < stops.size(); ++k) stops[k]->setToggleState (k == i, dontSendNotification);
-        switch ((Page) i)
+        if (i == gear::numPages) sheet = std::make_unique<LevelsPage> (proc, rig);
+        else switch ((Page) i)
         {
             case Page::wah:     sheet = std::make_unique<WahPage> (proc, rig); break;
             case Page::pedals:  sheet = std::make_unique<PedalsPage> (proc, rig); break;

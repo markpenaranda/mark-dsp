@@ -135,6 +135,13 @@ public:
     void initialise (const String&) override
     {
         const auto args = getCommandLineParameterArray();
+        if (const int i = args.indexOf ("--snapshot-phone"); i >= 0)
+        {
+            Layout::touch = Layout::compact = true;
+            setApplicationReturnValue (phoneSnapshot (File::getCurrentWorkingDirectory().getChildFile (args[i + 1])) ? 0 : 1);
+            quit();
+            return;
+        }
         if (const int i = args.indexOf ("--snapshot"); i >= 0)
         {
             setApplicationReturnValue (snapshot (File::getCurrentWorkingDirectory().getChildFile (args[i + 1])) ? 0 : 1);
@@ -224,6 +231,43 @@ private:
                 ok = ok && out.openedOk() && PNGImageFormat().writeImageToStream (image, out);
             }
         }
+        return ok;
+    }
+
+    /** The phone layout, on a small 16:9 screen and a common 20:9 one with a camera cutout. */
+    static bool phoneSnapshot (const File& folder)
+    {
+        struct Host final : HostPanel
+        {
+            String summary() const override    { return {}; }
+            String muteReason() const override { return {}; }
+            void openSettings() override {}
+        } host;
+        bool ok = folder.createDirectory().wasOk();
+        for (int rig = 0; rig < mdsp::kNumRigs; ++rig)
+            for (const int width : { 640, 914 })
+            {
+                Processor p;
+                auto& select = p.globalParameter (mdsp::RigSelect);
+                select.setValueNotifyingHost (select.convertTo0to1 ((float) rig));
+                p.prepareToPlay (48000, 512);
+                std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
+                auto& editor = *static_cast<Editor*> (e.get());
+                editor.setSize (width, width == 640 ? 360 : 411);
+                editor.setHostPanel (&host);
+                p.inputMuted = width == 640;
+                if (width == 914) editor.setSafeArea ({ 0, 38, 0, 0 });
+                for (int page = 0; page < 7; ++page)
+                {
+                    editor.showPage (page);
+                    Thread::sleep (36);
+                    Timer::callPendingTimersSynchronously();
+                    const auto file = folder.getChildFile (String (mdsp::rigInfo (rig).key) + "-" + String (width) + "-" + String (page) + ".png");
+                    file.deleteFile();
+                    FileOutputStream out (file);
+                    ok = ok && out.openedOk() && PNGImageFormat().writeImageToStream (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.5f), out);
+                }
+            }
         return ok;
     }
 

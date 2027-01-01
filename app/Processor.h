@@ -24,7 +24,7 @@ public:
     std::atomic<bool> inputMuted { false }, tuning { false };
     juce::AudioProcessorValueTreeState state;
 
-    const juce::String getName() const override             { return JucePlugin_Name; }
+    const juce::String getName() const override             { return "Mark DSP"; }
     void prepareToPlay (double sampleRate, int blockSize) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout&) const override;

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="mdspAn" name="Mark DSP" projectType="guiapp" version="0.3.0"
+              bundleIdentifier="com.markdsp.app" companyName="Mark DSP" useAppConfig="0"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" cppLanguageStandard="20"
+              headerPath="../../../engine;../../../app" defines="JUCE_WEB_BROWSER=0&#10;JUCE_USE_CURL=0">
+  <EXPORTFORMATS>
+    <ANDROIDSTUDIO targetFolder="Builds/Android" smallIcon="mdspIc" bigIcon="mdspIc"
+                   androidMinimumSDK="26" androidTargetSDK="35" androidVersionCode="3"
+                   androidScreenOrientation="sensorLandscape" microphonePermissionNeeded="1"
+                   androidInternetNeeded="0" androidReadMediaAudioPermission="0"
+                   androidReadMediaImagesPermission="0" androidReadMediaVideoPermission="0"
+                   androidExternalWriteNeeded="0" androidPushNotifications="0" androidKeyStore="${rootDir}/../../test.keystore">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" optimisation="1" targetName="MarkDSP"
+                       androidArchitectures="x86_64"/>
+        <CONFIGURATION name="Release" isDebug="0" optimisation="3" targetName="MarkDSP"
+                       androidArchitectures="arm64-v8a x86_64"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_audio_basics" path="JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="JUCE/modules"/>
+      </MODULEPATHS>
+    </ANDROIDSTUDIO>
+  </EXPORTFORMATS>
+  <MAINGROUP id="mdspMn" name="Mark DSP">
+    <GROUP id="{0A5B9A3E-0001-4F0E-9B1C-3D5F00000001}" name="engine">
+      <FILE id="mdsp01" name="Amp.cpp" compile="1" resource="0" file="../engine/Amp.cpp"/>
+      <FILE id="mdsp02" name="Amp.h" compile="0" resource="0" file="../engine/Amp.h"/>
+      <FILE id="mdsp03" name="Cab.cpp" compile="1" resource="0" file="../engine/Cab.cpp"/>
+      <FILE id="mdsp04" name="Cab.h" compile="0" resource="0" file="../engine/Cab.h"/>
+      <FILE id="mdsp05" name="Dsp.h" compile="0" resource="0" file="../engine/Dsp.h"/>
+      <FILE id="mdsp06" name="Effects.h" compile="0" resource="0" file="../engine/Effects.h"/>
+      <FILE id="mdsp07" name="Engine.cpp" compile="1" resource="0" file="../engine/Engine.cpp"/>
+      <FILE id="mdsp08" name="Engine.h" compile="0" resource="0" file="../engine/Engine.h"/>
+      <FILE id="mdsp09" name="Params.cpp" compile="1" resource="0" file="../engine/Params.cpp"/>
+      <FILE id="mdsp10" name="Params.h" compile="0" resource="0" file="../engine/Params.h"/>
+      <FILE id="mdsp11" name="Pedals.h" compile="0" resource="0" file="../engine/Pedals.h"/>
+      <FILE id="mdsp12" name="Tuner.h" compile="0" resource="0" file="../engine/Tuner.h"/>
+    </GROUP>
+    <GROUP id="{0A5B9A3E-0002-4F0E-9B1C-3D5F00000002}" name="app">
+      <FILE id="mdsp13" name="AndroidApp.cpp" compile="1" resource="0" file="../app/AndroidApp.cpp"/>
+      <FILE id="mdsp14" name="Editor.cpp" compile="1" resource="0" file="../app/Editor.cpp"/>
+      <FILE id="mdsp15" name="Editor.h" compile="0" resource="0" file="../app/Editor.h"/>
+      <FILE id="mdsp16" name="Gear.cpp" compile="1" resource="0" file="../app/Gear.cpp"/>
+      <FILE id="mdsp17" name="Gear.h" compile="0" resource="0" file="../app/Gear.h"/>
+      <FILE id="mdsp18" name="Presets.cpp" compile="1" resource="0" file="../app/Presets.cpp"/>
+      <FILE id="mdsp19" name="Presets.h" compile="0" resource="0" file="../app/Presets.h"/>
+      <FILE id="mdsp20" name="Processor.cpp" compile="1" resource="0" file="../app/Processor.cpp"/>
+      <FILE id="mdsp21" name="Processor.h" compile="0" resource="0" file="../app/Processor.h"/>
+      <FILE id="mdsp22" name="VisualView.cpp" compile="1" resource="0" file="../app/VisualView.cpp"/>
+      <FILE id="mdsp23" name="VisualView.h" compile="0" resource="0" file="../app/VisualView.h"/>
+      <FILE id="mdsp24" name="Widgets.cpp" compile="1" resource="0" file="../app/Widgets.cpp"/>
+      <FILE id="mdsp25" name="Widgets.h" compile="0" resource="0" file="../app/Widgets.h"/>
+    </GROUP>
+    <GROUP id="{0A5B9A3E-0003-4F0E-9B1C-3D5F00000003}" name="fonts">
+      <FILE id="mdsp26" name="Barlow-Medium.ttf" compile="0" resource="1"
+            file="../app/assets/Barlow-Medium.ttf"/>
+      <FILE id="mdsp27" name="Barlow-SemiBold.ttf" compile="0" resource="1"
+            file="../app/assets/Barlow-SemiBold.ttf"/>
+      <FILE id="mdsp28" name="BarlowCondensed-Medium.ttf" compile="0" resource="1"
+            file="../app/assets/BarlowCondensed-Medium.ttf"/>
+      <FILE id="mdsp29" name="BarlowCondensed-SemiBold.ttf" compile="0" resource="1"
+            file="../app/assets/BarlowCondensed-SemiBold.ttf"/>
+    </GROUP>
+    <FILE id="mdspIc" name="icon.png" compile="0" resource="0" file="icon.png"/>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_audio_basics" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_devices" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_formats" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="0" useLocalCopy="0"
+            useGlobalPath="0"/>
+    <MODULE id="juce_audio_utils" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_core" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_data_structures" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_events" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_graphics" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_basics" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_extra" showAllCode="0" useLocalCopy="0" useGlobalPath="0"/>
+  </MODULES>
+  <JUCEOPTIONS/>
+</JUCERPROJECT>
